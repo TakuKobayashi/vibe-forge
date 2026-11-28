@@ -1,0 +1,7 @@
+/docs/VibeForge.md
+/drizzle/
+/pnpm-lock.yaml
+/src/routeTree.gen.ts
+/worker-configuration.d.ts
+/.wrangler/
+/dist/

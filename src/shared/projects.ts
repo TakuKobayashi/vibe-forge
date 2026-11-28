@@ -1,6 +1,11 @@
 import { z } from 'zod'
 
-export const categories = ['Webアプリ', 'AI・自動化', 'デザイン', 'ツール・その他'] as const
+export const categories = [
+  'Webアプリ',
+  'AI・自動化',
+  'デザイン',
+  'ツール・その他',
+] as const
 export const projectInput = z.object({
   title: z.string().trim().min(1).max(100),
   description: z.string().trim().min(1).max(3000),
@@ -10,4 +15,8 @@ export const projectInput = z.object({
 })
 
 export type ProjectInput = z.infer<typeof projectInput>
-export type Project = ProjectInput & { id: string; createdAt: string; sample?: boolean }
+export type Project = ProjectInput & {
+  id: string
+  createdAt: string
+  sample?: boolean
+}

@@ -327,6 +327,14 @@
           "notNull": true,
           "autoincrement": false
         },
+        "email_verification_status": {
+          "name": "email_verification_status",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'pending'"
+        },
         "webauthn_user_id": {
           "name": "webauthn_user_id",
           "type": "varchar(64)",

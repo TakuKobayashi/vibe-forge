@@ -1,16 +1,16 @@
 services:
   tidb:
     image: pingcap/tidb:v8.5.0
-    command: ["--store=unistore", "--path=/data/tidb", "--host=0.0.0.0"]
+    command: ['--store=unistore', '--path=/data/tidb', '--host=0.0.0.0']
     ports:
-      - "127.0.0.1:4000:4000"
+      - '127.0.0.1:4000:4000'
     volumes:
       - tidb-data:/data
   init:
     image: mysql:8.4
     depends_on:
       - tidb
-    entrypoint: ["/bin/sh", "-ec"]
+    entrypoint: ['/bin/sh', '-ec']
     command:
       - |
         for attempt in $$(seq 1 60); do

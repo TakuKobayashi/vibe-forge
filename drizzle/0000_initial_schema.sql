@@ -39,6 +39,7 @@ CREATE TABLE `sessions` (
 CREATE TABLE `users` (
 	`id` bigint unsigned AUTO_INCREMENT NOT NULL,
 	`email` varchar(254) NOT NULL,
+	`email_verification_status` varchar(16) NOT NULL DEFAULT 'pending',
 	`webauthn_user_id` varchar(64) NOT NULL,
 	`created_at` datetime(3) NOT NULL,
 	`updated_at` datetime(3) NOT NULL,

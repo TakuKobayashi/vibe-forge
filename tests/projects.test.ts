@@ -11,15 +11,28 @@ const project = {
 }
 
 test('project input trims text and preserves integer yen and ISO dates', () => {
-  assert.deepEqual(projectInput.parse(project), { ...project, title: 'テスト用の案件', description: '概要' })
+  assert.deepEqual(projectInput.parse(project), {
+    ...project,
+    title: 'テスト用の案件',
+    description: '概要',
+  })
 })
 
 test('project input rejects blank text, unsupported categories, invalid budgets and invalid dates', () => {
   for (const invalid of [
-    { title: ' ' }, { description: '' }, { category: 'other' }, { budget: 0 },
-    { budget: 1.5 }, { budget: '10000' }, { budget: Number.MAX_SAFE_INTEGER + 1 },
-    { deadline: '2027-02-29' }, { deadline: '2028/02/29' },
+    { title: ' ' },
+    { description: '' },
+    { category: 'other' },
+    { budget: 0 },
+    { budget: 1.5 },
+    { budget: '10000' },
+    { budget: Number.MAX_SAFE_INTEGER + 1 },
+    { deadline: '2027-02-29' },
+    { deadline: '2028/02/29' },
   ]) {
-    assert.equal(projectInput.safeParse({ ...project, ...invalid }).success, false)
+    assert.equal(
+      projectInput.safeParse({ ...project, ...invalid }).success,
+      false,
+    )
   }
 })
