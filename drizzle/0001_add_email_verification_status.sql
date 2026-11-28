@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `email_verification_status` varchar(16) DEFAULT 'pending' NOT NULL;

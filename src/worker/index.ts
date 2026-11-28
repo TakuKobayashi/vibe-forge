@@ -11,7 +11,7 @@ import type { ApiEnvironment } from './auth'
 import { openDatabase } from './database'
 import { projects, webhookEvents } from './schema'
 
-const app = new Hono<ApiEnvironment>().basePath('/api')
+export const app = new Hono<ApiEnvironment>().basePath('/api')
 
 app.use('*', async (c, next) => {
   await next()

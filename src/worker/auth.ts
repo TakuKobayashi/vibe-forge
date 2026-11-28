@@ -148,7 +148,9 @@ auth.post('/register/verify', async (c) => {
   const now = new Date()
   try {
     await c.var.db.transaction(async (tx) => {
-      const [user] = await tx.insert(users).values({ email, webauthnUserId, createdAt: now, updatedAt: now }).$returningId()
+      const [user] = await tx.insert(users).values({
+        email, webauthnUserId, emailVerificationStatus: 'mock_verified', createdAt: now, updatedAt: now,
+      }).$returningId()
       await tx.insert(passkeys).values({
         userId: user.id, credentialId: key.id, credentialHash, publicKey: encode(key.publicKey),
         signCount: key.counter, transports: key.transports ?? [], createdAt: now, updatedAt: now,

@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: mysql://root@127.0.0.1:4000/vibeforge
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@f53f5227a9e83886ab598c617f3c170fab62f0d3 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm test
+      - name: Initialize local TiDB
+        run: |
+          docker compose up -d tidb
+          docker compose run --rm init
+      - run: pnpm db:migrate
+      - name: Seed twice to check repeatability
+        run: |
+          pnpm db:seed
+          pnpm db:seed
+      - run: pnpm test:integration
+      - run: pnpm build
+      - run: pnpm exec wrangler deploy --dry-run

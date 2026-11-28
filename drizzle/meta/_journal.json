@@ -8,6 +8,13 @@
       "when": 1795849455345,
       "tag": "0000_wonderful_crusher_hogan",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1795850464126,
+      "tag": "0001_add_email_verification_status",
+      "breakpoints": true
     }
   ]
 }

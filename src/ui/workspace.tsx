@@ -264,6 +264,7 @@ export function Workspace() {
         <form className="dialog-form" onSubmit={authorize}>
           {panel === 'register' ? <label>メールアドレス<Input className="field" type="email" name="email" autoComplete="email" required maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" /></label> :
             <p>このサービスに登録済みのパスキーを選択してください。</p>}
+          {panel === 'register' && <p>現在はメール確認をテスト用に模擬しています。確認メールは送信されません。</p>}
           {error && <p role="alert" className="error">{error}</p>}
           <Button className="button primary" type="submit" isDisabled={busy}><Fingerprint size={18} />{busy ? '確認中…' : panel === 'register' ? 'パスキーを登録' : 'パスキーで続ける'}</Button>
           <Button className="text-button" isDisabled={busy} onPress={() => show(panel === 'login' ? 'register' : 'login')}>{panel === 'login' ? 'アカウントを作成する' : 'すでに登録済みの方はこちら'}</Button>

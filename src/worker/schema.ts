@@ -9,6 +9,8 @@ const timestamps = () => ({
 export const users = mysqlTable('users', {
   id: id(),
   email: varchar('email', { length: 254 }).notNull().unique(),
+  emailVerificationStatus: varchar('email_verification_status', { length: 16 })
+    .$type<'pending' | 'mock_verified' | 'verified'>().notNull().default('pending'),
   webauthnUserId: varchar('webauthn_user_id', { length: 64 }).notNull().unique(),
   ...timestamps(),
 })

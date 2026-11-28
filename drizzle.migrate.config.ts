@@ -1,15 +1,15 @@
-import { loadEnvFile } from 'node:process'
 import { defineConfig } from 'drizzle-kit'
 import config from './drizzle.config'
+import { databaseUrl, isLoopback } from './scripts/database-url'
 
-if (!process.env.DATABASE_URL) {
-  try {
-    loadEnvFile('.dev.vars')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-  }
+const url = databaseUrl()
+if (!isLoopback(url)) {
+  url.searchParams.set('ssl', JSON.stringify({
+    minVersion: 'TLSv1.2',
+    rejectUnauthorized: true,
+    verifyIdentity: true,
+    ca: process.env.TIDB_MIGRATION_CA_PEM || undefined,
+  }))
 }
-const url = process.env.DATABASE_URL
-if (!url) throw new Error('Set DATABASE_URL to the TiDB migration connection string.')
 
-export default defineConfig({ ...config, dbCredentials: { url } })
+export default defineConfig({ ...config, dbCredentials: { url: url.toString() } })
