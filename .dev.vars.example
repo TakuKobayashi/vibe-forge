@@ -1,0 +1,2 @@
+DATABASE_URL=mysql://root@127.0.0.1:4000/vibeforge
+APP_ORIGIN=http://localhost:8787

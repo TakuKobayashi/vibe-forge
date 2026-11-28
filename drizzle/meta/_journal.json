@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "mysql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1795849455345,
+      "tag": "0000_wonderful_crusher_hogan",
+      "breakpoints": true
+    }
+  ]
+}
