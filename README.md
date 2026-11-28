@@ -15,7 +15,7 @@ pnpm dev:local
 
 `pnpm dev:local` は `.env` がなければ `.env.example` から作成し、DockerのTiDB起動、マイグレーション、seed、初回ビルドを行います。その後、ViteとローカルWorkerを同じターミナルで起動します。DBの準備だけ行う場合は `pnpm setup:local` を使います。
 
-開発中はブラウザで `http://localhost:3000` を開きます。ReactやCSSの変更はViteのHMRで反映され、Worker側の変更はWranglerが検知して再読み込みします。Viteは `/api` をポート8787のWorkerへ転送します。
+`pnpm dev:local` ではブラウザから `http://localhost:3000` と `http://localhost:8787` のどちらでも開けます。どちらのURLでもReactとCSSの変更はViteのHMRで反映されます。`/api` はポート8788のローカルWorkerへ転送します。Workerの変更はWranglerが検知し、再読み込みが完了すると次のAPIリクエストから反映されます。
 
 ローカルのログインでは、VibeForgeのDBに登録済みのパスキーを認証候補としてブラウザへ渡します。登録時は、保存画面で見分けられるように `VibeForge` とメールアドレスを表示名として渡します。パスキーの保存先や保存画面の表示内容はブラウザやOSが管理します。以前の `vibeforge.localhost` で登録したパスキーしかない場合は、同じメールアドレスの確認コードで新しいパスキーを追加できます。
 
