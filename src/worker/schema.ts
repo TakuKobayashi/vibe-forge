@@ -120,6 +120,21 @@ export const projects = mysqlTable(
   (table) => [index('index_projects_on_user_id').on(table.userId)],
 );
 
+export const githubRepositories = mysqlTable('github_repositories', {
+  id: id(),
+  projectId: bigint('project_id', { mode: 'bigint', unsigned: true })
+    .notNull()
+    .unique()
+    .references(() => projects.id),
+  repositoryId: bigint('repository_id', {
+    mode: 'bigint',
+    unsigned: true,
+  }).unique(),
+  owner: varchar('owner', { length: 39 }).notNull(),
+  name: varchar('name', { length: 100 }).notNull(),
+  ...timestamps(),
+});
+
 export const webhookEvents = mysqlTable(
   'webhook_events',
   {
@@ -127,9 +142,14 @@ export const webhookEvents = mysqlTable(
     provider: varchar('provider', { length: 32 }).notNull(),
     externalId: varchar('external_id', { length: 255 }).notNull(),
     eventType: varchar('event_type', { length: 128 }).notNull(),
+    projectId: bigint('project_id', {
+      mode: 'bigint',
+      unsigned: true,
+    }).references(() => projects.id),
     ...timestamps(),
   },
   (table) => [
+    index('index_webhook_events_on_project_id').on(table.projectId),
     uniqueIndex('index_webhook_events_on_provider_and_external_id').on(
       table.provider,
       table.externalId,

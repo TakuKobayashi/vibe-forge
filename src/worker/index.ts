@@ -9,6 +9,7 @@ import type { Project } from '../shared/projects';
 import { auth, currentUser, relyingParty } from './auth';
 import type { ApiEnvironment } from './auth';
 import { insertedId, openDatabase } from './database';
+import { githubWebhook, projectGitHub } from './github';
 import { projects, webhookEvents } from './schema';
 
 export const app = new Hono<ApiEnvironment>().basePath('/api');
@@ -80,6 +81,9 @@ app.post('/webhooks/stripe', async (c) => {
   }
 });
 
+app.use('/webhooks/github', bodyLimit({ maxSize: 1024 * 1024 }));
+app.route('/webhooks', githubWebhook);
+
 app.use('*', bodyLimit({ maxSize: 64 * 1024 }));
 app.use('/auth/*', async (c, next) => {
   const database = await openDatabase(c.env);
@@ -93,6 +97,7 @@ app.use('/auth/*', async (c, next) => {
   }
 });
 app.route('/auth', auth);
+app.route('/projects', projectGitHub);
 
 app.get('/projects', async (c) => {
   const database = await openDatabase(c.env);

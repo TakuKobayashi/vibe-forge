@@ -15,6 +15,13 @@
       "when": 1795864315709,
       "tag": "0001_add_email_auth_challenges",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1795881321941,
+      "tag": "0002_add_github_integration",
+      "breakpoints": true
     }
   ]
 }

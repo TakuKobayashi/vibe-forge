@@ -20,3 +20,9 @@ export type Project = ProjectInput & {
   createdAt: string;
   sample?: boolean;
 };
+
+export type ProjectGitHub = {
+  available: boolean;
+  repository: { name: string; url: string } | null;
+  events: { id: string; type: string; receivedAt: string }[];
+};

@@ -44,6 +44,23 @@ ViteとWorkerは Ctrl+C で停止します。TiDBのコンテナを停止する�
 - `pnpm check` で型を、`pnpm test` で単体テストを実行できます。TiDBにマイグレーションとseedを適用すると `pnpm test:integration` でAPIも検証できます。Workerは `pnpm build` の後に `pnpm exec wrangler deploy --dry-run` で検証できます。
 - `pnpm format` でPrettierによる整形を実行し、`pnpm format:check` で整形差分を確認します。
 
+## 案件のGitHub連携
+
+案件の作成者は、詳細画面からGitHub Organizationに非公開リポジトリを作成できます。同じ案件で再試行すると、前回リポジトリが作成されていれば既存のものに接続します。詳細画面にはリンクと、受信したPR・レビュー・CIチェックの直近10件が表示されます。GitHub上でリポジトリを開くには、Organization側でアクセス権限が必要です。
+
+1. リポジトリを作成するOrganizationでGitHub Appを登録します。案件間のアクセスを分離するため、Organizationの基本権限は `None` に設定します。GitHub Appのリポジトリ権限は `Repository creation` を `Read and write`、`Pull requests` と `Checks` を `Read-only` にします。`Metadata` はGitHubが必須にする読み取り権限です。 [リポジトリ作成の権限](https://docs.github.com/en/rest/repos/repos#create-an-organization-repository)
+2. GitHub AppをOrganizationの `All repositories` にインストールし、設定画面からClient IDと秘密鍵を取得します。インストールを管理する画面のURL末尾にある数値がInstallation IDです。開発環境と本番環境には、それぞれ専用のOrganizationとアプリを使えます。 [GitHub Appの作成](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
+3. WebhookのURLに `https://<Workerのホスト>/api/webhooks/github` を設定し、Webhook secretを作成します。イベントは `Pull request`、`Pull request review`、`Check run` を選びます。ローカルでGitHubから受信する場合は、開発用の公開HTTPS URLから同じパスをWorkerへ転送します。 [Webhookの署名検証](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries)
+4. ローカルでは `.env` に以下を設定して `pnpm dev:local` を起動します。本番では、CIでマイグレーションとデプロイが完了した後、Workerの **Settings → Variables and Secrets** に同じ名前で登録します。
+
+| 設定名                       | 値                                                                   |
+| ---------------------------- | -------------------------------------------------------------------- |
+| `GITHUB_ORGANIZATION`        | リポジトリを作成するOrganizationのログイン名                         |
+| `GITHUB_APP_CLIENT_ID`       | GitHub AppのClient ID                                                |
+| `GITHUB_APP_INSTALLATION_ID` | 対象OrganizationへのインストールID                                   |
+| `GITHUB_APP_PRIVATE_KEY`     | ダウンロードした秘密鍵のPEM全文。`.env` の例は `.env.example` を参照 |
+| `GITHUB_WEBHOOK_SECRET`      | GitHub Appに設定したWebhook secret                                   |
+
 ## GitHub Actionsでのデプロイ
 
 [CI](.github/workflows/ci.yml) はプルリクエストと手動実行で起動し、Prettierによる整形チェック、型チェック、単体テスト、Docker上のTiDBを用いたマイグレーション・seed・APIテスト、SSGビルド、Workerのドライランを実行します。`main` へのpushでは、[デプロイワークフロー](.github/workflows/deploy.yml)が同じCIを実行します。CI成功後に本番TiDBのマイグレーションを適用し、Cloudflare公式のWrangler ActionでWorkerをデプロイします。
@@ -87,4 +104,4 @@ pnpm run deploy --secrets-file .env.production
 
 メール確認コードのモックは `localhost` のローカルDB環境で利用できます。モックの確認を経てパスキー登録が成功すると、アカウントに `mock_verified` を記録します。本番の新規登録と、メールによる既存アカウントへのパスキー追加にはメール送信サービスの導入が必要です。本番では登録済みパスキーでログインでき、最後の1件は端末を失う前に別のパスキーを用意できるよう解除できないようにしています。
 
-GitHub権限管理、AI実行、Stripe決済・報酬分配は今後の実装です。R2とPartyKitは、成果物の保管やリアルタイム通信が必要な段階で追加を検討します。データベースが空または未設定の場合は、一覧にサンプルと明示した案件を表示します。
+GitHubアカウントの紐づけ、Teamの権限管理、AI実行、Stripe決済・報酬分配は今後の実装です。R2とPartyKitは、成果物の保管やリアルタイム通信が必要な段階で追加を検討します。データベースが空または未設定の場合は、一覧にサンプルと明示した案件を表示します。

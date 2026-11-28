@@ -6,6 +6,7 @@ import {
   randomBytes,
   randomUUID,
   sign,
+  verify,
 } from 'node:crypto';
 import { test } from 'node:test';
 import { createConnection } from 'mysql2/promise';
@@ -530,6 +531,186 @@ test('allows HTTPS passkey login while keeping the email mock local', async (t) 
       )
     ).status,
     409,
+  );
+});
+
+test('provisions a private GitHub repository for the project owner and records signed activity once', async (t) => {
+  const email = `github-${randomUUID()}@example.invalid`;
+  const otherEmail = `github-${randomUUID()}@example.invalid`;
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+  });
+  const githubSecret = randomUUID();
+  const bindings = {
+    ...env,
+    GITHUB_ORGANIZATION: 'vibeforge-test',
+    GITHUB_APP_CLIENT_ID: 'Iv1.TestApp',
+    GITHUB_APP_INSTALLATION_ID: '123456',
+    GITHUB_APP_PRIVATE_KEY: privateKey.export({ type: 'pkcs1', format: 'pem' }),
+    GITHUB_WEBHOOK_SECRET: githubSecret,
+  };
+  let projectId: string | undefined;
+  t.after(async () => {
+    if (projectId) {
+      const db = await createConnection(env.DATABASE_URL);
+      try {
+        await db.execute('DELETE FROM webhook_events WHERE project_id = ?', [
+          projectId,
+        ]);
+        await db.execute(
+          'DELETE FROM github_repositories WHERE project_id = ?',
+          [projectId],
+        );
+        await db.execute('DELETE FROM projects WHERE id = ?', [projectId]);
+      } finally {
+        await db.end();
+      }
+    }
+    await deleteTestAccount(email);
+    await deleteTestAccount(otherEmail);
+  });
+  async function registerFixture(address: string) {
+    const enrollment = await emailEnrollment(address);
+    const response = await post('/api/auth/register/verify', {
+      challenge: enrollment.options.challenge,
+      credential: virtualPasskey(enrollment.options.challenge),
+    });
+    assert.equal(response.status, 201);
+    return (response.headers.get('Set-Cookie') ?? '').split(';', 1)[0];
+  }
+  const cookie = await registerFixture(email);
+  const otherCookie = await registerFixture(otherEmail);
+  const project = await post(
+    '/api/projects',
+    {
+      title: 'GitHub integration fixture',
+      description: 'Private repository test',
+      category: 'Webアプリ',
+      budget: 1000,
+      deadline: '2027-01-01',
+    },
+    { Cookie: cookie },
+  );
+  assert.equal(project.status, 201);
+  projectId = ((await project.json()) as { project: { id: string } }).project
+    .id;
+  const path = `${origin}/api/projects/${projectId}/github`;
+  const request = (method: string, userCookie?: string) =>
+    app.request(
+      path,
+      {
+        method,
+        headers: { Origin: origin, ...(userCookie && { Cookie: userCookie }) },
+      },
+      bindings,
+    );
+
+  let created:
+    | { id: number; full_name: string; description: string; visibility: string }
+    | undefined;
+  let createCount = 0;
+  const failure = t.mock.method(
+    globalThis,
+    'fetch',
+    async (url: string, init: RequestInit) => {
+      const headers = new Headers(init.headers);
+      if (
+        url === 'https://api.github.com/app/installations/123456/access_tokens'
+      ) {
+        const [header, payload, signature] = headers
+          .get('Authorization')!
+          .slice(7)
+          .split('.');
+        assert.equal(
+          JSON.parse(Buffer.from(payload, 'base64url').toString()).iss,
+          'Iv1.TestApp',
+        );
+        assert.ok(
+          verify(
+            'sha256',
+            Buffer.from(`${header}.${payload}`),
+            publicKey,
+            Buffer.from(signature, 'base64url'),
+          ),
+        );
+        return Response.json({ token: 'test-installation-token' });
+      }
+      assert.equal(
+        headers.get('Authorization'),
+        'Bearer test-installation-token',
+      );
+      if (url.startsWith('https://api.github.com/repos/vibeforge-test/')) {
+        return created
+          ? Response.json(created)
+          : new Response(null, { status: 404 });
+      }
+      assert.equal(url, 'https://api.github.com/orgs/vibeforge-test/repos');
+      const input = JSON.parse(String(init.body));
+      assert.equal(input.visibility, 'private');
+      assert.match(
+        input.name,
+        new RegExp(`^vibeforge-${projectId}-[a-f0-9-]+$`),
+      );
+      createCount++;
+      created = {
+        id: 392847,
+        full_name: `vibeforge-test/${input.name}`,
+        description: input.description,
+        visibility: input.visibility,
+      };
+      throw new Error(
+        'Simulated connection loss after GitHub created the repository',
+      );
+    },
+  );
+  assert.equal((await request('POST')).status, 401);
+  assert.equal((await request('GET', otherCookie)).status, 404);
+  assert.equal((await request('POST', otherCookie)).status, 404);
+  assert.equal(failure.mock.callCount(), 0);
+  assert.equal((await request('POST', cookie)).status, 502);
+  assert.equal((await request('POST', cookie)).status, 200);
+  assert.equal((await request('POST', cookie)).status, 200);
+  assert.equal(createCount, 1);
+
+  const body = JSON.stringify({
+    action: 'opened',
+    installation: { id: 123456 },
+    repository: { id: 392847 },
+  });
+  const signed = `sha256=${createHmac('sha256', githubSecret).update(body).digest('hex')}`;
+  const delivery = randomUUID();
+  const webhook = (signature: string, payload = body) =>
+    app.request(
+      '/api/webhooks/github',
+      {
+        method: 'POST',
+        body: payload,
+        headers: {
+          'X-Hub-Signature-256': signature,
+          'X-GitHub-Delivery': delivery,
+          'X-GitHub-Event': 'pull_request',
+        },
+      },
+      bindings,
+    );
+  assert.equal((await webhook(signed, body + ' ')).status, 401);
+  assert.equal((await webhook(signed)).status, 200);
+  assert.equal((await webhook(signed)).status, 200);
+  const detail = await request('GET', cookie);
+  assert.equal(detail.status, 200);
+  const result = (await detail.json()) as {
+    available: boolean;
+    repository: { url: string };
+    events: Array<{ type: string }>;
+  };
+  assert.equal(result.available, true);
+  assert.equal(
+    result.repository.url,
+    `https://github.com/${created?.full_name}`,
+  );
+  assert.deepEqual(
+    result.events.map((event) => event.type),
+    ['pull_request.opened'],
   );
 });
 

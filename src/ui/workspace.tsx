@@ -29,6 +29,7 @@ import type { Project } from '../shared/projects';
 import { api, post } from './api';
 import { PasskeySettings, SignIn } from './auth-panels';
 import type { User } from './auth-panels';
+import { ProjectGitHubPanel } from './project-github';
 import { samples } from './samples';
 
 type Panel = 'login' | 'settings' | 'create' | 'detail' | 'guide';
@@ -639,6 +640,9 @@ export function Workspace() {
                 {selected.deadline} 希望納期
               </span>
             </div>
+            {user && !selected.sample && (
+              <ProjectGitHubPanel key={selected.id} projectId={selected.id} />
+            )}
           </div>
         </Modal>
       )}
