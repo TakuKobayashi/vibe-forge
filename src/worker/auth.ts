@@ -10,6 +10,7 @@ import { getCookie, setCookie } from 'hono/cookie'
 import type { Context } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
+import { affectedRows, insertedId, isDuplicateEntry } from './database'
 import type { Bindings, Database } from './database'
 import { passkeys, sessions, users, webauthnChallenges } from './schema'
 
@@ -61,14 +62,12 @@ const authenticationInput = z.object({
 })
 
 function relyingParty(c: Context<ApiEnvironment>) {
-  if (!c.env.APP_ORIGIN)
-    throw new HTTPException(503, { message: '認証が構成されていません。' })
-  const url = new URL(c.env.APP_ORIGIN)
+  const url = new URL(c.req.url)
   if (
     url.protocol !== 'https:' &&
     (url.protocol !== 'http:' || url.hostname !== 'localhost')
   ) {
-    throw new Error('APP_ORIGIN must use HTTPS outside localhost.')
+    throw new HTTPException(403, { message: 'HTTPSでアクセスしてください。' })
   }
   if (c.req.header('Origin') !== url.origin) {
     throw new HTTPException(403, { message: '許可されていないオリジンです。' })
@@ -85,7 +84,7 @@ const digest = async (value: string) =>
     await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)),
   ).toString('hex')
 const cookieName = (c: Context<ApiEnvironment>) =>
-  c.env.APP_ORIGIN?.startsWith('https:')
+  new URL(c.req.url).protocol === 'https:'
     ? '__Host-vibeforge_session'
     : 'vibeforge_session'
 
@@ -137,8 +136,8 @@ async function consumeChallenge(
     .where(where)
     .limit(1)
   if (record) {
-    const [result] = await db.delete(webauthnChallenges).where(where)
-    if (result.affectedRows === 1) return record
+    const result = await db.delete(webauthnChallenges).where(where)
+    if (affectedRows(result) === 1) return record
   }
   throw new HTTPException(400, {
     message: '認証の有効期限が切れました。操作をやり直してください。',
@@ -246,18 +245,16 @@ auth.post('/register/verify', async (c) => {
   const now = new Date()
   try {
     await c.var.db.transaction(async (tx) => {
-      const [user] = await tx
-        .insert(users)
-        .values({
-          email,
-          webauthnUserId,
-          emailVerificationStatus: 'mock_verified',
-          createdAt: now,
-          updatedAt: now,
-        })
-        .$returningId()
+      const result = await tx.insert(users).values({
+        email,
+        webauthnUserId,
+        emailVerificationStatus: 'mock_verified',
+        createdAt: now,
+        updatedAt: now,
+      })
+      const userId = insertedId(result)
       await tx.insert(passkeys).values({
-        userId: user.id,
+        userId,
         credentialId: key.id,
         credentialHash,
         publicKey: encode(key.publicKey),
@@ -266,16 +263,10 @@ auth.post('/register/verify', async (c) => {
         createdAt: now,
         updatedAt: now,
       })
-      await tx.insert(sessions).values(await makeSession(token, user.id, now))
+      await tx.insert(sessions).values(await makeSession(token, userId, now))
     })
   } catch (error) {
-    const cause = error instanceof Error ? (error.cause ?? error) : error
-    if (
-      typeof cause === 'object' &&
-      cause &&
-      'code' in cause &&
-      cause.code === 'ER_DUP_ENTRY'
-    ) {
+    if (isDuplicateEntry(error)) {
       throw new HTTPException(409, {
         message: 'このメールアドレスまたはパスキーは登録済みです。',
       })
@@ -339,7 +330,7 @@ auth.post('/login/verify', async (c) => {
   const token = encode(randomBytes())
   const now = new Date()
   await c.var.db.transaction(async (tx) => {
-    const [result] = await tx
+    const result = await tx
       .update(passkeys)
       .set({
         signCount: verification.authenticationInfo.newCounter,
@@ -348,7 +339,7 @@ auth.post('/login/verify', async (c) => {
       .where(
         and(eq(passkeys.id, key.id), eq(passkeys.signCount, key.signCount)),
       )
-    if (!result.affectedRows)
+    if (!affectedRows(result))
       throw new HTTPException(409, { message: '再度ログインしてください。' })
     await tx.insert(sessions).values(await makeSession(token, key.userId, now))
   })

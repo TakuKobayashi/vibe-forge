@@ -6,7 +6,10 @@ export default defineConfig({
   server: {
     port: 3000,
     strictPort: true,
-    proxy: { '/api': 'http://127.0.0.1:8787' },
+    proxy: {
+      // Preserve the browser-facing host and port for WebAuthn.
+      '/api': { target: 'http://127.0.0.1:8787', changeOrigin: false },
+    },
   },
   environments: { client: { build: { outDir: 'dist/assets' } } },
   plugins: [

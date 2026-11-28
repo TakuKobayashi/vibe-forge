@@ -5,6 +5,12 @@ overrides:
   '@heroui/react@3.2.8>tailwindcss': '-'
   '@heroui/styles@3.2.8>tailwindcss': '-'
 minimumReleaseAgeExclude:
+  - '@babel/core@7.29.16'
+  - '@babel/generator@7.29.16'
+  - '@babel/helper-module-transforms@7.29.16'
+  - '@babel/helpers@7.29.16'
+  - '@babel/runtime@7.29.16'
+  - '@babel/traverse@7.29.16'
   - '@cloudflare/workers-types@5.20261128.1'
   - '@cloudflare/workers-utils@0.58.0'
   - lucide-react@1.83.0

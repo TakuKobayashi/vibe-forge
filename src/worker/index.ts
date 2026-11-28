@@ -8,7 +8,7 @@ import { projectInput } from '../shared/projects'
 import type { Project } from '../shared/projects'
 import { auth, currentUser, relyingParty } from './auth'
 import type { ApiEnvironment } from './auth'
-import { openDatabase } from './database'
+import { insertedId, openDatabase } from './database'
 import { projects, webhookEvents } from './schema'
 
 export const app = new Hono<ApiEnvironment>().basePath('/api')
@@ -136,20 +136,17 @@ app.post('/projects', async (c) => {
       return c.json({ error: '案件を登録するにはログインしてください。' }, 401)
     const input = projectInput.parse(await c.req.json())
     const now = new Date()
-    const [row] = await database.db
-      .insert(projects)
-      .values({
-        ...input,
-        userId: user.id,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .$returningId()
+    const result = await database.db.insert(projects).values({
+      ...input,
+      userId: user.id,
+      createdAt: now,
+      updatedAt: now,
+    })
     return c.json(
       {
         project: {
           ...input,
-          id: String(row.id),
+          id: String(insertedId(result)),
           createdAt: now.toISOString(),
         } satisfies Project,
       },
