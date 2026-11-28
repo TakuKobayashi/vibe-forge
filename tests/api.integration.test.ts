@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import {
-  createECDH,
   createHash,
   createHmac,
+  generateKeyPairSync,
   randomBytes,
   randomUUID,
+  sign,
 } from 'node:crypto'
 import { test } from 'node:test'
 import { createConnection } from 'mysql2/promise'
@@ -41,18 +42,22 @@ function post(
   )
 }
 
-function registrationCredential(challenge: string, requestOrigin = origin) {
+function virtualPasskey(challenge: string) {
   const id = randomBytes(32)
-  const publicKey = createECDH('prime256v1').generateKeys()
+  const { publicKey, privateKey } = generateKeyPairSync('ec', {
+    namedCurve: 'prime256v1',
+  })
+  const jwk = publicKey.export({ format: 'jwk' })
+  assert.ok(jwk.x && jwk.y)
   // COSE EC2 / ES256 key, using the two coordinates of the uncompressed P-256 point.
   const coseKey = Buffer.concat([
     Buffer.from('a5010203262001215820', 'hex'),
-    publicKey.subarray(1, 33),
+    Buffer.from(jwk.x, 'base64url'),
     Buffer.from('225820', 'hex'),
-    publicKey.subarray(33),
+    Buffer.from(jwk.y, 'base64url'),
   ])
   const authenticatorData = Buffer.concat([
-    createHash('sha256').update(new URL(requestOrigin).hostname).digest(),
+    createHash('sha256').update(new URL(origin).hostname).digest(),
     Buffer.from([0x45]), // User present, user verified, attested credential data.
     Buffer.alloc(20), // Initial counter and AAGUID.
     Buffer.from([0, id.length]),
@@ -72,7 +77,7 @@ function registrationCredential(challenge: string, requestOrigin = origin) {
     JSON.stringify({
       type: 'webauthn.create',
       challenge,
-      origin: requestOrigin,
+      origin,
     }),
   ).toString('base64url')
   return {
@@ -81,6 +86,108 @@ function registrationCredential(challenge: string, requestOrigin = origin) {
     type: 'public-key',
     clientExtensionResults: {},
     response: { attestationObject, clientDataJSON },
+    assertion(challenge: string, requestOrigin: string, userHandle?: string) {
+      const authenticatorData = Buffer.concat([
+        createHash('sha256').update(new URL(requestOrigin).hostname).digest(),
+        Buffer.from([0x05]),
+        Buffer.alloc(4), // This authenticator does not implement a signature counter.
+      ])
+      const clientData = Buffer.from(
+        JSON.stringify({
+          type: 'webauthn.get',
+          challenge,
+          origin: requestOrigin,
+        }),
+      )
+      const signature = sign(
+        'sha256',
+        Buffer.concat([
+          authenticatorData,
+          createHash('sha256').update(clientData).digest(),
+        ]),
+        privateKey,
+      )
+      return {
+        id: id.toString('base64url'),
+        rawId: id.toString('base64url'),
+        type: 'public-key',
+        clientExtensionResults: {},
+        response: {
+          clientDataJSON: clientData.toString('base64url'),
+          authenticatorData: authenticatorData.toString('base64url'),
+          signature: signature.toString('base64url'),
+          userHandle,
+        },
+      }
+    },
+  }
+}
+
+async function emailEnrollment(email: string) {
+  const issued = await post('/api/auth/email/request', { email })
+  assert.equal(issued.status, 200)
+  const { token, mockCode } = (await issued.json()) as {
+    token: string
+    mockCode: string
+  }
+  const wrongCode = mockCode === '000000' ? '000001' : '000000'
+  assert.equal(
+    (await post('/api/auth/email/verify', { token, code: wrongCode })).status,
+    400,
+  )
+  const verified = await post('/api/auth/email/verify', {
+    token,
+    code: mockCode,
+  })
+  assert.equal(verified.status, 200)
+  const { proof } = (await verified.json()) as { proof: string }
+  assert.equal(
+    (await post('/api/auth/email/verify', { token, code: mockCode })).status,
+    400,
+  )
+  const response = await post('/api/auth/register/options', { proof })
+  assert.equal(response.status, 200)
+  assert.equal(
+    (await post('/api/auth/register/options', { proof })).status,
+    400,
+  )
+  return (await response.json()) as {
+    options: {
+      challenge: string
+      rp: { id: string }
+      user: { id: string; displayName: string }
+      excludeCredentials: Array<{ id: string }>
+      authenticatorSelection: {
+        authenticatorAttachment: string
+        residentKey: string
+        userVerification: string
+      }
+      hints: string[]
+    }
+    existingAccount: boolean
+  }
+}
+
+async function deleteTestAccount(email: string) {
+  const db = await createConnection(env.DATABASE_URL)
+  try {
+    for (const table of ['passkeys', 'sessions']) {
+      await db.execute(
+        'DELETE FROM ' +
+          table +
+          ' WHERE user_id IN (SELECT id FROM users WHERE email = ?)',
+        [email],
+      )
+    }
+    for (const table of [
+      'users',
+      'webauthn_challenges',
+      'email_auth_challenges',
+    ]) {
+      await db.execute('DELETE FROM ' + table + ' WHERE email = ?', [email])
+    }
+  } finally {
+    await db.end()
   }
 }
 
@@ -182,11 +289,10 @@ test('queries TiDB over HTTPS and commits or rolls back through the official dri
   assert.deepEqual(statements.slice(3), ['COMMIT', 'BEGIN', 'ROLLBACK'])
 })
 
-test('requires a valid email and records new Passkey registrations as mock verified', async () => {
+test('uses a one-time email code to create an account, add a device, and revoke passkeys', async (t) => {
   assert.equal((await post('/api/auth/register/options', {})).status, 400)
   assert.equal(
-    (await post('/api/auth/register/options', { email: 'not-an-email' }))
-      .status,
+    (await post('/api/auth/email/request', { email: 'not-an-email' })).status,
     400,
   )
   assert.equal(
@@ -213,88 +319,218 @@ test('requires a valid email and records new Passkey registrations as mock verif
     403,
   )
   assert.equal((await post('/api/projects', {})).status, 401)
-
-  const email = 'integration-' + randomUUID() + '@example.invalid'
-  const db = await createConnection(env.DATABASE_URL)
-  try {
-    const options = await post('/api/auth/register/options', { email })
-    assert.equal(options.status, 200)
-    const { challenge } = (await options.json()) as { challenge: string }
-    const body = { challenge, credential: registrationCredential(challenge) }
-    const registration = await post('/api/auth/register/verify', body)
-    assert.equal(registration.status, 201)
-    const cookie = registration.headers.get('Set-Cookie')
-    assert.ok(cookie?.includes('HttpOnly'))
-    const [users] = await db.execute(
-      'SELECT email_verification_status FROM users WHERE email = ?',
-      [email],
+  for (const host of ['vibeforge.localhost', 'other-project.localhost']) {
+    const response = await post(
+      '/api/auth/login/options',
+      {},
+      undefined,
+      `http://${host}:8787`,
     )
-    assert.deepEqual(users, [{ email_verification_status: 'mock_verified' }])
-    assert.equal((await post('/api/auth/register/verify', body)).status, 400)
-  } finally {
-    for (const table of ['passkeys', 'sessions']) {
-      await db.execute(
-        'DELETE FROM ' +
-          table +
-          ' WHERE user_id IN (SELECT id FROM users WHERE email = ?)',
-        [email],
-      )
-    }
-    await db.execute('DELETE FROM users WHERE email = ?', [email])
-    await db.execute('DELETE FROM webauthn_challenges WHERE email = ?', [email])
-    await db.end()
+    assert.equal(response.status, 403)
   }
-})
 
-test('uses the HTTPS request hostname for passkeys and issues a secure session cookie', async () => {
-  const productionOrigin = 'https://vibeforge.example'
   const email = 'integration-' + randomUUID() + '@example.invalid'
-  const db = await createConnection(env.DATABASE_URL)
-  try {
-    const options = await post(
-      '/api/auth/register/options',
-      { email },
-      undefined,
-      productionOrigin,
-    )
-    assert.equal(options.status, 200)
-    const { challenge, rp } = (await options.json()) as {
-      challenge: string
-      rp: { id: string }
-    }
-    assert.equal(rp.id, 'vibeforge.example')
-    const registration = await post(
-      '/api/auth/register/verify',
-      {
-        challenge,
-        credential: registrationCredential(challenge, productionOrigin),
-      },
-      undefined,
-      productionOrigin,
-    )
-    assert.equal(registration.status, 201)
-    const cookie = registration.headers.get('Set-Cookie') ?? ''
-    assert.match(cookie, /^__Host-vibeforge_session=/)
-    assert.match(cookie, /; Secure\b/i)
-    const session = await app.request(
-      productionOrigin + '/api/auth/session',
-      { headers: { Cookie: cookie.split(';', 1)[0] } },
+  t.after(() => deleteTestAccount(email))
+  assert.equal((await post('/api/auth/login/options', { email })).status, 400)
+  const first = await emailEnrollment(email)
+  assert.equal(first.existingAccount, false)
+  assert.equal(first.options.rp.id, 'localhost')
+  assert.equal(first.options.user.displayName, `VibeForge (${email})`)
+  assert.deepEqual(first.options.hints, ['client-device'])
+  assert.equal(
+    first.options.authenticatorSelection.authenticatorAttachment,
+    'platform',
+  )
+  assert.equal(first.options.authenticatorSelection.residentKey, 'required')
+  assert.equal(
+    first.options.authenticatorSelection.userVerification,
+    'required',
+  )
+  const key = virtualPasskey(first.options.challenge)
+  const registration = await post('/api/auth/register/verify', {
+    challenge: first.options.challenge,
+    credential: key,
+  })
+  assert.equal(registration.status, 201)
+  assert.match(registration.headers.get('Set-Cookie') ?? '', /HttpOnly/i)
+  assert.equal(
+    (
+      await post('/api/auth/register/verify', {
+        challenge: first.options.challenge,
+        credential: key,
+      })
+    ).status,
+    400,
+  )
+
+  const replacement = await emailEnrollment(email)
+  assert.equal(replacement.existingAccount, true)
+  assert.equal(replacement.options.user.id, first.options.user.id)
+  assert.deepEqual(
+    replacement.options.excludeCredentials.map((credential) => credential.id),
+    [key.id],
+  )
+  const replacementKey = virtualPasskey(replacement.options.challenge)
+  const added = await post('/api/auth/register/verify', {
+    challenge: replacement.options.challenge,
+    credential: replacementKey,
+  })
+  assert.equal(added.status, 201)
+  const cookie = (added.headers.get('Set-Cookie') ?? '').split(';', 1)[0]
+  const list = async () => {
+    const response = await app.request(
+      origin + '/api/auth/passkeys',
+      { headers: { Cookie: cookie } },
       env,
     )
-    assert.deepEqual(await session.json(), { user: { email } })
-  } finally {
-    await db.execute(
-      'DELETE FROM passkeys WHERE user_id IN (SELECT id FROM users WHERE email = ?)',
-      [email],
-    )
-    await db.execute(
-      'DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = ?)',
-      [email],
-    )
-    await db.execute('DELETE FROM users WHERE email = ?', [email])
-    await db.execute('DELETE FROM webauthn_challenges WHERE email = ?', [email])
-    await db.end()
+    assert.equal(response.status, 200)
+    return (await response.json()) as { passkeys: Array<{ id: string }> }
   }
+  const { passkeys } = await list()
+  assert.equal(passkeys.length, 2)
+  assert.equal(
+    (await post('/api/auth/passkeys/remove', { id: passkeys[0].id })).status,
+    401,
+  )
+  assert.equal(
+    (
+      await post(
+        '/api/auth/passkeys/remove',
+        { id: passkeys[0].id },
+        { Cookie: cookie },
+      )
+    ).status,
+    200,
+  )
+  assert.deepEqual(
+    (await list()).passkeys.map((item) => item.id),
+    [passkeys[1].id],
+  )
+
+  for (const address of [undefined, email]) {
+    const options = await post(
+      '/api/auth/login/options',
+      address ? { email: address } : {},
+    )
+    assert.equal(options.status, 200)
+    const data = (await options.json()) as {
+      challenge: string
+      rpId: string
+      allowCredentials?: Array<{ id: string }>
+    }
+    assert.equal(data.rpId, 'localhost')
+    const allowedIds = data.allowCredentials?.map((item) => item.id) ?? []
+    assert.ok(allowedIds.includes(replacementKey.id))
+    assert.ok(!allowedIds.includes(key.id))
+    if (address) assert.deepEqual(allowedIds, [replacementKey.id])
+    const signed = replacementKey.assertion(
+      data.challenge,
+      origin,
+      address ? replacement.options.user.id : undefined,
+    )
+    assert.equal(
+      (
+        await post('/api/auth/login/verify', {
+          challenge: data.challenge,
+          credential: signed,
+        })
+      ).status,
+      200,
+    )
+  }
+  const retry = await post('/api/auth/login/options', {})
+  const { challenge } = (await retry.json()) as { challenge: string }
+  assert.equal(
+    (
+      await post('/api/auth/login/verify', {
+        challenge,
+        credential: key.assertion(challenge, origin, first.options.user.id),
+      })
+    ).status,
+    400,
+  )
+})
+
+test('allows HTTPS passkey login while keeping the email mock local', async (t) => {
+  const productionOrigin = 'https://vibeforge.example'
+  const email = 'integration-' + randomUUID() + '@example.invalid'
+  t.after(() => deleteTestAccount(email))
+  assert.equal(
+    (
+      await post(
+        '/api/auth/email/request',
+        { email },
+        undefined,
+        productionOrigin,
+      )
+    ).status,
+    503,
+  )
+  const first = await emailEnrollment(email)
+  const key = virtualPasskey(first.options.challenge)
+  assert.equal(
+    (
+      await post('/api/auth/register/verify', {
+        challenge: first.options.challenge,
+        credential: key,
+      })
+    ).status,
+    201,
+  )
+  const options = await post(
+    '/api/auth/login/options',
+    { email },
+    undefined,
+    productionOrigin,
+  )
+  assert.equal(options.status, 200)
+  const { challenge, rpId } = (await options.json()) as {
+    challenge: string
+    rpId: string
+  }
+  assert.equal(rpId, 'vibeforge.example')
+  const login = await post(
+    '/api/auth/login/verify',
+    {
+      challenge,
+      credential: key.assertion(challenge, productionOrigin),
+    },
+    undefined,
+    productionOrigin,
+  )
+  assert.equal(login.status, 200)
+  const cookie = login.headers.get('Set-Cookie') ?? ''
+  assert.match(cookie, /^__Host-vibeforge_session=/)
+  assert.match(cookie, /; Secure\b/i)
+  const headers = { Cookie: cookie.split(';', 1)[0] }
+  const session = await app.request(
+    productionOrigin + '/api/auth/session',
+    { headers },
+    env,
+  )
+  assert.deepEqual(await session.json(), {
+    user: { email },
+    emailCodeAvailable: false,
+  })
+  const keys = await app.request(
+    productionOrigin + '/api/auth/passkeys',
+    { headers },
+    env,
+  )
+  const { passkeys } = (await keys.json()) as {
+    passkeys: Array<{ id: string }>
+  }
+  assert.equal(
+    (
+      await post(
+        '/api/auth/passkeys/remove',
+        { id: passkeys[0].id },
+        headers,
+        productionOrigin,
+      )
+    ).status,
+    409,
+  )
 })
 
 test('rejects invalid Stripe signatures and records a signed replay only once', async () => {

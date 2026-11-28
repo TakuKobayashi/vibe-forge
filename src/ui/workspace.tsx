@@ -1,14 +1,5 @@
 import { Button, Input } from '@heroui/react'
 import {
-  browserSupportsWebAuthn,
-  startAuthentication,
-  startRegistration,
-} from '@simplewebauthn/browser'
-import type {
-  PublicKeyCredentialCreationOptionsJSON,
-  PublicKeyCredentialRequestOptionsJSON,
-} from '@simplewebauthn/browser'
-import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
@@ -26,6 +17,7 @@ import {
   Menu,
   Plus,
   Search,
+  Settings,
   Sparkles,
   X,
 } from 'lucide-react'
@@ -35,10 +27,11 @@ import type { FormEvent, ReactNode } from 'react'
 import { categories, projectInput } from '../shared/projects'
 import type { Project } from '../shared/projects'
 import { api, post } from './api'
+import { PasskeySettings, SignIn } from './auth-panels'
+import type { User } from './auth-panels'
 import { samples } from './samples'
 
-type User = { email: string }
-type Panel = 'login' | 'register' | 'create' | 'detail' | 'guide'
+type Panel = 'login' | 'settings' | 'create' | 'detail' | 'guide'
 const yen = new Intl.NumberFormat('ja-JP', {
   style: 'currency',
   currency: 'JPY',
@@ -232,7 +225,7 @@ export function Workspace() {
   const [category, setCategory] = useState('すべて')
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState('newest')
-  const [email, setEmail] = useState('')
+  const [emailCodeAvailable, setEmailCodeAvailable] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -240,6 +233,15 @@ export function Workspace() {
   const [createAfterAuth, setCreateAfterAuth] = useState(false)
 
   useEffect(() => {
+    const url = new URL(window.location.href)
+    if (
+      url.protocol === 'http:' &&
+      ['vibeforge.localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    ) {
+      url.hostname = 'localhost'
+      window.location.replace(url)
+      return
+    }
     const controller = new AbortController()
     const options = { signal: controller.signal }
     void api<{ projects: Project[] }>('/projects', options)
@@ -250,8 +252,14 @@ export function Workspace() {
       .catch(() => {
         if (!controller.signal.aborted) setData('preview')
       })
-    void api<{ user: User | null }>('/auth/session', options)
-      .then(({ user }) => setUser(user))
+    void api<{ user: User | null; emailCodeAvailable: boolean }>(
+      '/auth/session',
+      options,
+    )
+      .then(({ user, emailCodeAvailable }) => {
+        setUser(user)
+        setEmailCodeAvailable(emailCodeAvailable)
+      })
       .catch(() => {})
     return () => controller.abort()
   }, [])
@@ -264,7 +272,7 @@ export function Workspace() {
 
   function create() {
     setCreateAfterAuth(!user)
-    show(user ? 'create' : 'register')
+    show(user ? 'create' : 'login')
   }
 
   function account() {
@@ -272,46 +280,11 @@ export function Workspace() {
     show('login')
   }
 
-  async function authorize(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setBusy(true)
-    setError('')
-    try {
-      if (!browserSupportsWebAuthn())
-        throw new Error('このブラウザではパスキーを利用できません。')
-      if (panel === 'register') {
-        const optionsJSON = await post<PublicKeyCredentialCreationOptionsJSON>(
-          '/auth/register/options',
-          { email },
-        )
-        const credential = await startRegistration({ optionsJSON })
-        const result = await post<{ user: User }>('/auth/register/verify', {
-          challenge: optionsJSON.challenge,
-          credential,
-        })
-        setUser(result.user)
-        setNotice('アカウントを作成しました。')
-      } else {
-        const optionsJSON = await post<PublicKeyCredentialRequestOptionsJSON>(
-          '/auth/login/options',
-        )
-        const credential = await startAuthentication({ optionsJSON })
-        const result = await post<{ user: User }>('/auth/login/verify', {
-          challenge: optionsJSON.challenge,
-          credential,
-        })
-        setUser(result.user)
-        setNotice('パスキーでログインしました。')
-      }
-      setPanel(createAfterAuth ? 'create' : null)
-      setCreateAfterAuth(false)
-    } catch (error) {
-      setError(
-        error instanceof Error ? error.message : '認証を完了できませんでした。',
-      )
-    } finally {
-      setBusy(false)
-    }
+  function authenticated(user: User, message: string) {
+    setUser(user)
+    setNotice(message)
+    setPanel(createAfterAuth ? 'create' : null)
+    setCreateAfterAuth(false)
   }
 
   async function logout() {
@@ -453,6 +426,14 @@ export function Workspace() {
                 <span title={user.email}>{user.email}</span>
                 <Button
                   className="icon-button"
+                  aria-label="設定"
+                  isDisabled={busy}
+                  onPress={() => show('settings')}
+                >
+                  <Settings size={17} />
+                </Button>
+                <Button
+                  className="icon-button"
                   aria-label="ログアウト"
                   isDisabled={busy}
                   onPress={logout}
@@ -580,59 +561,19 @@ export function Workspace() {
           </motion.div>
         )}
       </AnimatePresence>
-      {(panel === 'login' || panel === 'register') && (
-        <Modal
-          key="auth"
-          title={panel === 'login' ? 'パスキーでログイン' : 'アカウントを作成'}
-          close={close}
-        >
-          <form className="dialog-form" onSubmit={authorize}>
-            {panel === 'register' ? (
-              <label>
-                メールアドレス
-                <Input
-                  className="field"
-                  type="email"
-                  name="email"
-                  autoComplete="email"
-                  required
-                  maxLength={254}
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="you@example.com"
-                />
-              </label>
-            ) : (
-              <p>このサービスに登録済みのパスキーを選択してください。</p>
-            )}
-            {panel === 'register' && (
-              <p>
-                現在はメール確認をテスト用に模擬しています。確認メールは送信されません。
-              </p>
-            )}
-            {error && (
-              <p role="alert" className="error">
-                {error}
-              </p>
-            )}
-            <Button className="button primary" type="submit" isDisabled={busy}>
-              <Fingerprint size={18} />
-              {busy
-                ? '確認中…'
-                : panel === 'register'
-                  ? 'パスキーを登録'
-                  : 'パスキーで続ける'}
-            </Button>
-            <Button
-              className="text-button"
-              isDisabled={busy}
-              onPress={() => show(panel === 'login' ? 'register' : 'login')}
-            >
-              {panel === 'login'
-                ? 'アカウントを作成する'
-                : 'すでに登録済みの方はこちら'}
-            </Button>
-          </form>
+      {panel === 'login' && (
+        <Modal title="ログイン・アカウント登録" close={close}>
+          <SignIn
+            busy={busy}
+            setBusy={setBusy}
+            onAuthenticated={authenticated}
+            emailCodeAvailable={emailCodeAvailable}
+          />
+        </Modal>
+      )}
+      {panel === 'settings' && (
+        <Modal title="アカウント設定" close={close}>
+          <PasskeySettings busy={busy} setBusy={setBusy} />
         </Modal>
       )}
       {panel === 'create' && (

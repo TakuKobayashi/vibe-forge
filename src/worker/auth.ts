@@ -4,7 +4,8 @@ import {
   verifyAuthenticationResponse,
   verifyRegistrationResponse,
 } from '@simplewebauthn/server'
-import { and, eq, gt, lte } from 'drizzle-orm'
+import { randomInt } from 'node:crypto'
+import { and, asc, eq, gt, isNull, lt, lte, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { getCookie, setCookie } from 'hono/cookie'
 import type { Context } from 'hono'
@@ -12,14 +13,35 @@ import { HTTPException } from 'hono/http-exception'
 import { z } from 'zod'
 import { affectedRows, insertedId, isDuplicateEntry } from './database'
 import type { Bindings, Database } from './database'
-import { passkeys, sessions, users, webauthnChallenges } from './schema'
+import {
+  emailAuthChallenges,
+  passkeys,
+  sessions,
+  users,
+  webauthnChallenges,
+} from './schema'
 
 export type ApiEnvironment = { Bindings: Bindings; Variables: { db: Database } }
 const lifetime = 60 * 60 * 24 * 7
+const challengeLifetimeMs = 5 * 60 * 1000
+const otpAttempts = 5
 const emailInput = z.object({
   email: z.string().trim().toLowerCase().max(254).email(),
 })
+const loginInput = emailInput.partial()
 const challengeInput = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
+const emailCodeInput = z.object({
+  token: challengeInput,
+  code: z.string().regex(/^\d{6}$/),
+})
+const enrollmentInput = z.object({ proof: challengeInput })
+const removalInput = z.object({
+  id: z
+    .string()
+    .regex(/^[1-9]\d{0,19}$/)
+    .transform(BigInt)
+    .refine((id) => id <= 18446744073709551615n),
+})
 const base64Url = z.string().regex(/^[A-Za-z0-9_-]+$/)
 const credentialInput = z.object({
   id: base64Url.max(1024),
@@ -67,7 +89,10 @@ function relyingParty(c: Context<ApiEnvironment>) {
     url.protocol !== 'https:' &&
     (url.protocol !== 'http:' || url.hostname !== 'localhost')
   ) {
-    throw new HTTPException(403, { message: 'HTTPSでアクセスしてください。' })
+    throw new HTTPException(403, {
+      message:
+        'パスキーを使うにはHTTPSで開いてください。ローカル開発では http://localhost:3000 を使えます。',
+    })
   }
   if (c.req.header('Origin') !== url.origin) {
     throw new HTTPException(403, { message: '許可されていないオリジンです。' })
@@ -123,7 +148,7 @@ export async function currentUser(c: Context<ApiEnvironment>) {
 async function consumeChallenge(
   db: Database,
   challenge: string,
-  kind: 'register' | 'login',
+  kind: 'enroll' | 'login',
 ) {
   const where = and(
     eq(webauthnChallenges.challenge, challenge),
@@ -147,7 +172,7 @@ async function consumeChallenge(
 async function saveChallenge(
   db: Database,
   challenge: string,
-  kind: 'register' | 'login',
+  kind: 'enroll' | 'login',
   email?: string,
   webauthnUserId?: string,
 ) {
@@ -161,7 +186,7 @@ async function saveChallenge(
     kind,
     email,
     webauthnUserId,
-    expiresAt: new Date(+now + 300_000),
+    expiresAt: new Date(+now + challengeLifetimeMs),
     createdAt: now,
     updatedAt: now,
   })
@@ -187,21 +212,130 @@ const makeSession = async (token: string, userId: bigint, now: Date) => ({
 
 export const auth = new Hono<ApiEnvironment>()
 
+function isLocalDevelopment(c: Context<ApiEnvironment>) {
+  return new URL(c.req.url).hostname === 'localhost' && !c.env.TIDB_DATABASE_URL
+}
+
+function requireMockEmail(c: Context<ApiEnvironment>) {
+  if (!isLocalDevelopment(c)) {
+    throw new HTTPException(503, {
+      message: 'メールでの本人確認は現在ローカル開発環境で利用できます。',
+    })
+  }
+}
+
 auth.get('/session', async (c) => {
   const user = await currentUser(c)
-  return c.json({ user: user ? { email: user.email } : null })
+  return c.json({
+    user: user ? { email: user.email } : null,
+    emailCodeAvailable: isLocalDevelopment(c),
+  })
+})
+
+auth.post('/email/request', async (c) => {
+  relyingParty(c)
+  requireMockEmail(c)
+  const { email } = emailInput.parse(await c.req.json())
+  const now = new Date()
+  const token = encode(randomBytes())
+  const code = String(randomInt(1_000_000)).padStart(6, '0')
+  await c.var.db
+    .delete(emailAuthChallenges)
+    .where(lte(emailAuthChallenges.expiresAt, now))
+    .limit(100)
+  await c.var.db.insert(emailAuthChallenges).values({
+    email,
+    tokenDigest: await digest(token),
+    codeDigest: await digest(token + code),
+    expiresAt: new Date(+now + challengeLifetimeMs),
+    createdAt: now,
+    updatedAt: now,
+  })
+  return c.json({ token, mockCode: code })
+})
+
+auth.post('/email/verify', async (c) => {
+  relyingParty(c)
+  requireMockEmail(c)
+  const { token, code } = emailCodeInput.parse(await c.req.json())
+  const now = new Date()
+  const proof = encode(randomBytes())
+  const codeDigest = await digest(token + code)
+  const eligible = and(
+    eq(emailAuthChallenges.tokenDigest, await digest(token)),
+    gt(emailAuthChallenges.expiresAt, now),
+    lt(emailAuthChallenges.failedAttempts, otpAttempts),
+  )
+  const result = await c.var.db
+    .update(emailAuthChallenges)
+    .set({
+      tokenDigest: await digest(proof),
+      codeDigest: null,
+      expiresAt: new Date(+now + challengeLifetimeMs),
+      updatedAt: now,
+    })
+    .where(and(eligible, eq(emailAuthChallenges.codeDigest, codeDigest)))
+  if (!affectedRows(result)) {
+    await c.var.db
+      .update(emailAuthChallenges)
+      .set({
+        failedAttempts: sql`${emailAuthChallenges.failedAttempts} + 1`,
+        updatedAt: now,
+      })
+      .where(eligible)
+    throw new HTTPException(400, {
+      message:
+        '確認コードが無効です。有効期限切れや入力上限の場合はコードを再発行してください。',
+    })
+  }
+  return c.json({ proof })
 })
 
 auth.post('/register/options', async (c) => {
   const { rpID } = relyingParty(c)
-  const { email } = emailInput.parse(await c.req.json())
-  const userID = randomBytes()
+  requireMockEmail(c)
+  const { proof } = enrollmentInput.parse(await c.req.json())
+  const now = new Date()
+  const where = and(
+    eq(emailAuthChallenges.tokenDigest, await digest(proof)),
+    isNull(emailAuthChallenges.codeDigest),
+    gt(emailAuthChallenges.expiresAt, now),
+  )
+  const [confirmed] = await c.var.db
+    .select({ email: emailAuthChallenges.email })
+    .from(emailAuthChallenges)
+    .where(where)
+    .limit(1)
+  if (
+    !confirmed ||
+    !affectedRows(await c.var.db.delete(emailAuthChallenges).where(where))
+  ) {
+    throw new HTTPException(400, {
+      message: 'メールの確認をやり直してください。',
+    })
+  }
+  const { email } = confirmed
+  const [user] = await c.var.db
+    .select({ id: users.id, handle: users.webauthnUserId })
+    .from(users)
+    .where(eq(users.email, email))
+    .limit(1)
+  const credentials = user
+    ? await c.var.db
+        .select({ id: passkeys.credentialId })
+        .from(passkeys)
+        .where(eq(passkeys.userId, user.id))
+    : []
+  const userID = user ? decode(user.handle) : randomBytes()
   const options = await generateRegistrationOptions({
     rpName: 'VibeForge',
     rpID,
     userID,
     userName: email,
+    userDisplayName: `VibeForge (${email})`,
+    excludeCredentials: credentials,
     attestationType: 'none',
+    preferredAuthenticatorType: 'localDevice',
     authenticatorSelection: {
       residentKey: 'required',
       userVerification: 'required',
@@ -210,17 +344,18 @@ auth.post('/register/options', async (c) => {
   await saveChallenge(
     c.var.db,
     options.challenge,
-    'register',
+    'enroll',
     email,
     encode(userID),
   )
-  return c.json(options)
+  return c.json({ options, existingAccount: Boolean(user) })
 })
 
 auth.post('/register/verify', async (c) => {
   const { origin, rpID } = relyingParty(c)
+  requireMockEmail(c)
   const { challenge, credential } = registrationInput.parse(await c.req.json())
-  const record = await consumeChallenge(c.var.db, challenge, 'register')
+  const record = await consumeChallenge(c.var.db, challenge, 'enroll')
   if (!record.email || !record.webauthnUserId)
     throw new Error('Registration challenge lacks user information.')
   const email = record.email
@@ -245,14 +380,29 @@ auth.post('/register/verify', async (c) => {
   const now = new Date()
   try {
     await c.var.db.transaction(async (tx) => {
-      const result = await tx.insert(users).values({
-        email,
-        webauthnUserId,
-        emailVerificationStatus: 'mock_verified',
-        createdAt: now,
-        updatedAt: now,
-      })
-      const userId = insertedId(result)
+      const [account] = await tx
+        .select({ id: users.id, handle: users.webauthnUserId })
+        .from(users)
+        .where(eq(users.email, email))
+        .limit(1)
+        .for('update')
+      if (account && account.handle !== webauthnUserId) {
+        throw new HTTPException(409, {
+          message:
+            'アカウントの状態が変わりました。メールの確認をやり直してください。',
+        })
+      }
+      const userId =
+        account?.id ??
+        insertedId(
+          await tx.insert(users).values({
+            email,
+            webauthnUserId,
+            emailVerificationStatus: 'mock_verified',
+            createdAt: now,
+            updatedAt: now,
+          }),
+        )
       await tx.insert(passkeys).values({
         userId,
         credentialId: key.id,
@@ -279,11 +429,35 @@ auth.post('/register/verify', async (c) => {
 
 auth.post('/login/options', async (c) => {
   const { rpID } = relyingParty(c)
+  const body = await c.req.text()
+  const { email } = loginInput.parse(body ? JSON.parse(body) : {})
+  const local = isLocalDevelopment(c)
+  const registeredPasskeys = c.var.db
+    .select({ id: passkeys.credentialId })
+    .from(passkeys)
+  const credentials = email
+    ? await registeredPasskeys
+        .innerJoin(users, eq(users.id, passkeys.userId))
+        .where(eq(users.email, email))
+    : local
+      ? await registeredPasskeys
+      : undefined
+  if (local && !credentials?.length) {
+    throw new HTTPException(400, {
+      message:
+        '使えるパスキーが見つかりません。メールコードで登録・端末追加を行ってください。',
+    })
+  }
   const options = await generateAuthenticationOptions({
     rpID,
     userVerification: 'required',
+    allowCredentials: credentials?.length
+      ? credentials
+      : email
+        ? [{ id: encode(randomBytes()) }]
+        : undefined,
   })
-  await saveChallenge(c.var.db, options.challenge, 'login')
+  await saveChallenge(c.var.db, options.challenge, 'login', email)
   return c.json(options)
 })
 
@@ -292,7 +466,13 @@ auth.post('/login/verify', async (c) => {
   const { challenge, credential: response } = authenticationInput.parse(
     await c.req.json(),
   )
-  await consumeChallenge(c.var.db, challenge, 'login')
+  const { email: requestedEmail } = await consumeChallenge(
+    c.var.db,
+    challenge,
+    'login',
+  )
+  const userHandle = response.response.userHandle
+  const discoverableLogin = !requestedEmail && !isLocalDevelopment(c)
   const [record] = await c.var.db
     .select({
       key: passkeys,
@@ -303,7 +483,12 @@ auth.post('/login/verify', async (c) => {
     .innerJoin(users, eq(users.id, passkeys.userId))
     .where(eq(passkeys.credentialHash, await digest(response.id)))
     .limit(1)
-  if (!record || response.response.userHandle !== record.userHandle) {
+  if (
+    !record ||
+    (requestedEmail && record.email !== requestedEmail) ||
+    ((discoverableLogin || userHandle !== undefined) &&
+      userHandle !== record.userHandle)
+  ) {
     throw new HTTPException(400, {
       message: '登録済みのパスキーを確認できませんでした。',
     })
@@ -356,6 +541,57 @@ auth.post('/logout', async (c) => {
       .where(eq(sessions.tokenDigest, await digest(token)))
   sessionCookie(c, '', 0)
   return c.json({ user: null })
+})
+
+auth.get('/passkeys', async (c) => {
+  const user = await currentUser(c)
+  if (!user) throw new HTTPException(401, { message: 'ログインしてください。' })
+  const keys = await c.var.db
+    .select({ id: passkeys.id, createdAt: passkeys.createdAt })
+    .from(passkeys)
+    .where(eq(passkeys.userId, user.id))
+    .orderBy(asc(passkeys.createdAt), asc(passkeys.id))
+  return c.json({
+    passkeys: keys.map((key) => ({
+      id: String(key.id),
+      createdAt: key.createdAt.toISOString(),
+    })),
+    canRemoveLast: isLocalDevelopment(c),
+  })
+})
+
+auth.post('/passkeys/remove', async (c) => {
+  relyingParty(c)
+  const user = await currentUser(c)
+  if (!user) throw new HTTPException(401, { message: 'ログインしてください。' })
+  const { id } = removalInput.parse(await c.req.json())
+  await c.var.db.transaction(async (tx) => {
+    await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, user.id))
+      .for('update')
+    const where = eq(passkeys.userId, user.id)
+    const keys = await tx
+      .select({ id: passkeys.id })
+      .from(passkeys)
+      .where(where)
+      .limit(2)
+      .for('update')
+    if (keys.length === 1 && keys[0].id === id && !isLocalDevelopment(c)) {
+      throw new HTTPException(409, {
+        message: 'ログインできるよう、パスキーを1件以上残してください。',
+      })
+    }
+    if (
+      !affectedRows(
+        await tx.delete(passkeys).where(and(where, eq(passkeys.id, id))),
+      )
+    ) {
+      throw new HTTPException(404, { message: 'パスキーが見つかりません。' })
+    }
+  })
+  return c.json({ removed: true })
 })
 
 export { relyingParty }

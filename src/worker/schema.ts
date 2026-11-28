@@ -2,6 +2,7 @@ import {
   bigint,
   datetime,
   index,
+  int,
   json,
   mysqlTable,
   text,
@@ -56,9 +57,7 @@ export const webauthnChallenges = mysqlTable(
   {
     id: id(),
     challenge: varchar('challenge', { length: 64 }).notNull().unique(),
-    kind: varchar('kind', { length: 16 })
-      .$type<'register' | 'login'>()
-      .notNull(),
+    kind: varchar('kind', { length: 16 }).$type<'enroll' | 'login'>().notNull(),
     email: varchar('email', { length: 254 }),
     webauthnUserId: varchar('webauthn_user_id', { length: 64 }),
     expiresAt: datetime('expires_at', { fsp: 3 }).notNull(),
@@ -66,6 +65,24 @@ export const webauthnChallenges = mysqlTable(
   },
   (table) => [
     index('index_webauthn_challenges_on_expires_at').on(table.expiresAt),
+  ],
+)
+
+export const emailAuthChallenges = mysqlTable(
+  'email_auth_challenges',
+  {
+    id: id(),
+    email: varchar('email', { length: 254 }).notNull(),
+    tokenDigest: varchar('token_digest', { length: 64 }).notNull().unique(),
+    codeDigest: varchar('code_digest', { length: 64 }),
+    failedAttempts: int('failed_attempts', { unsigned: true })
+      .notNull()
+      .default(0),
+    expiresAt: datetime('expires_at', { fsp: 3 }).notNull(),
+    ...timestamps(),
+  },
+  (table) => [
+    index('index_email_auth_challenges_on_expires_at').on(table.expiresAt),
   ],
 )
 
