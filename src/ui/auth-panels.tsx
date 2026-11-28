@@ -1,32 +1,32 @@
-import { Button, Input } from '@heroui/react'
+import { Button, Input } from '@heroui/react';
 import {
   browserSupportsWebAuthn,
   startAuthentication,
   startRegistration,
-} from '@simplewebauthn/browser'
+} from '@simplewebauthn/browser';
 import type {
   PublicKeyCredentialCreationOptionsJSON,
   PublicKeyCredentialRequestOptionsJSON,
-} from '@simplewebauthn/browser'
-import { Fingerprint, Mail } from 'lucide-react'
-import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
-import { api, post } from './api'
+} from '@simplewebauthn/browser';
+import { Fingerprint, Mail } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { api, post } from './api';
 
-export type User = { email: string }
+export type User = { email: string };
 type Enrollment = {
-  options: PublicKeyCredentialCreationOptionsJSON
-  existingAccount: boolean
-}
+  options: PublicKeyCredentialCreationOptionsJSON;
+  existingAccount: boolean;
+};
 
 function passkeysAvailable() {
   if (!window.isSecureContext) {
     throw new Error(
       'パスキーを使うにはHTTPSで開いてください。ローカル開発では http://localhost:3000 を使えます。',
-    )
+    );
   }
   if (!browserSupportsWebAuthn()) {
-    throw new Error('このブラウザではパスキーを利用できません。')
+    throw new Error('このブラウザではパスキーを利用できません。');
   }
 }
 
@@ -36,36 +36,36 @@ export function SignIn({
   onAuthenticated,
   emailCodeAvailable,
 }: {
-  busy: boolean
-  setBusy: (busy: boolean) => void
-  onAuthenticated: (user: User, message: string) => void
-  emailCodeAvailable: boolean
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+  onAuthenticated: (user: User, message: string) => void;
+  emailCodeAvailable: boolean;
 }) {
-  const [email, setEmail] = useState('')
-  const [error, setError] = useState('')
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
   const [step, setStep] = useState<'sign-in' | 'email' | 'code' | 'enroll'>(
     'sign-in',
-  )
+  );
   const [codeRequest, setCodeRequest] = useState<{
-    token: string
-    mockCode?: string
-  } | null>(null)
-  const [code, setCode] = useState('')
-  const [proof, setProof] = useState('')
-  const [enrollment, setEnrollment] = useState<Enrollment | null>(null)
+    token: string;
+    mockCode?: string;
+  } | null>(null);
+  const [code, setCode] = useState('');
+  const [proof, setProof] = useState('');
+  const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
 
   async function run(task: () => Promise<void>) {
-    setBusy(true)
-    setError('')
+    setBusy(true);
+    setError('');
     try {
-      await task()
+      await task();
     } catch (error) {
       if (error instanceof Error && step === 'enroll') {
         if (error.name === 'InvalidStateError') {
           setError(
             'このパスキーは登録済みです。ログインするか、別の方法で登録してください。',
-          )
-          return
+          );
+          return;
         }
         if (
           ['NotAllowedError', 'AbortError', 'ConstraintError'].includes(
@@ -74,8 +74,8 @@ export function SignIn({
         ) {
           setError(
             'パスキーを作成できませんでした。端末のPINや生体認証の設定を確認するか、別の方法で登録してください。',
-          )
-          return
+          );
+          return;
         }
       }
       if (
@@ -84,73 +84,73 @@ export function SignIn({
       ) {
         setError(
           'パスキーの操作が完了しませんでした。パスキーがない場合はメールコードを使えます。',
-        )
-        return
+        );
+        return;
       }
       setError(
         error instanceof Error ? error.message : '認証を完了できませんでした。',
-      )
+      );
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
   }
 
   function signIn() {
     void run(async () => {
-      passkeysAvailable()
+      passkeysAvailable();
       const optionsJSON = await post<PublicKeyCredentialRequestOptionsJSON>(
         '/auth/login/options',
         {},
-      )
-      const credential = await startAuthentication({ optionsJSON })
+      );
+      const credential = await startAuthentication({ optionsJSON });
       const { user } = await post<{ user: User }>('/auth/login/verify', {
         challenge: optionsJSON.challenge,
         credential,
-      })
-      onAuthenticated(user, 'パスキーでログインしました。')
-    })
+      });
+      onAuthenticated(user, 'パスキーでログインしました。');
+    });
   }
 
   function sendCode() {
     if (!email.trim()) {
-      setError('メールコードを受け取るメールアドレスを入力してください。')
-      return
+      setError('メールコードを受け取るメールアドレスを入力してください。');
+      return;
     }
     void run(async () => {
       const request = await post<{ token: string; mockCode?: string }>(
         '/auth/email/request',
         { email },
-      )
-      setCodeRequest(request)
-      setCode('')
-      setProof('')
-      setEnrollment(null)
-      setStep('code')
-    })
+      );
+      setCodeRequest(request);
+      setCode('');
+      setProof('');
+      setEnrollment(null);
+      setStep('code');
+    });
   }
 
   function verifyCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!codeRequest) return
+    event.preventDefault();
+    if (!codeRequest) return;
     void run(async () => {
       const response = await post<{ proof: string }>('/auth/email/verify', {
         token: codeRequest.token,
         code,
-      })
-      setProof(response.proof)
-      setCodeRequest(null)
-      setCode('')
-      setStep('enroll')
-    })
+      });
+      setProof(response.proof);
+      setCodeRequest(null);
+      setCode('');
+      setStep('enroll');
+    });
   }
 
   function enroll(useLocalDevice: boolean) {
     void run(async () => {
-      passkeysAvailable()
+      passkeysAvailable();
       const registered =
         enrollment ??
-        (await post<Enrollment>('/auth/register/options', { proof }))
-      setEnrollment(registered)
+        (await post<Enrollment>('/auth/register/options', { proof }));
+      setEnrollment(registered);
       const optionsJSON = useLocalDevice
         ? registered.options
         : {
@@ -160,48 +160,48 @@ export function SignIn({
               authenticatorAttachment: undefined,
             },
             hints: [],
-          }
-      const credential = await startRegistration({ optionsJSON })
-      setEnrollment(null)
-      setProof('')
+          };
+      const credential = await startRegistration({ optionsJSON });
+      setEnrollment(null);
+      setProof('');
       const { user } = await post<{ user: User }>('/auth/register/verify', {
         challenge: optionsJSON.challenge,
         credential,
-      })
+      });
       onAuthenticated(
         user,
         registered.existingAccount
           ? '新しいパスキーを追加しました。'
           : 'アカウントを作成しました。',
-      )
-    })
+      );
+    });
   }
 
   const message = error && (
     <p className="error" role="alert">
       {error}
     </p>
-  )
+  );
   const back = (
     <Button
       className="text-button"
       isDisabled={busy}
       onPress={() => {
-        setError('')
-        setStep('sign-in')
+        setError('');
+        setStep('sign-in');
       }}
     >
       ログインに戻る
     </Button>
-  )
+  );
 
   if (step === 'email')
     return (
       <form
         className="dialog-form"
         onSubmit={(event) => {
-          event.preventDefault()
-          sendCode()
+          event.preventDefault();
+          sendCode();
         }}
       >
         <label>
@@ -224,7 +224,7 @@ export function SignIn({
         </Button>
         {back}
       </form>
-    )
+    );
 
   if (step === 'code')
     return (
@@ -259,15 +259,15 @@ export function SignIn({
         </Button>
         {back}
       </form>
-    )
+    );
 
   if (step === 'enroll')
     return (
       <form
         className="dialog-form"
         onSubmit={(event) => {
-          event.preventDefault()
-          enroll(true)
+          event.preventDefault();
+          enroll(true);
         }}
       >
         <p>
@@ -301,7 +301,7 @@ export function SignIn({
         )}
         {back}
       </form>
-    )
+    );
 
   return (
     <div className="dialog-form">
@@ -315,8 +315,8 @@ export function SignIn({
           className="button secondary"
           isDisabled={busy}
           onPress={() => {
-            setError('')
-            setStep('email')
+            setError('');
+            setStep('email');
           }}
         >
           <Mail size={16} />
@@ -328,59 +328,59 @@ export function SignIn({
         </p>
       )}
     </div>
-  )
+  );
 }
 
-type DevicePasskey = { id: string; createdAt: string }
-type KeyList = { passkeys: DevicePasskey[]; canRemoveLast: boolean }
+type DevicePasskey = { id: string; createdAt: string };
+type KeyList = { passkeys: DevicePasskey[]; canRemoveLast: boolean };
 const date = new Intl.DateTimeFormat('ja-JP', {
   dateStyle: 'medium',
   timeStyle: 'short',
-})
+});
 
 export function PasskeySettings({
   busy,
   setBusy,
 }: {
-  busy: boolean
-  setBusy: (busy: boolean) => void
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
 }) {
-  const [result, setResult] = useState<KeyList | null>(null)
-  const [confirmId, setConfirmId] = useState<string | null>(null)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
+  const [result, setResult] = useState<KeyList | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   useEffect(() => {
-    const controller = new AbortController()
+    const controller = new AbortController();
     void api<KeyList>('/auth/passkeys', { signal: controller.signal })
       .then(setResult)
       .catch((error: Error) => {
-        if (!controller.signal.aborted) setError(error.message)
-      })
-    return () => controller.abort()
-  }, [])
+        if (!controller.signal.aborted) setError(error.message);
+      });
+    return () => controller.abort();
+  }, []);
 
   async function remove(id: string) {
-    setBusy(true)
-    setError('')
-    setNotice('')
+    setBusy(true);
+    setError('');
+    setNotice('');
     try {
-      await post('/auth/passkeys/remove', { id })
+      await post('/auth/passkeys/remove', { id });
       setResult(
         (current) =>
           current && {
             ...current,
             passkeys: current.passkeys.filter((key) => key.id !== id),
           },
-      )
-      setConfirmId(null)
-      setNotice('パスキーの登録を解除しました。')
+      );
+      setConfirmId(null);
+      setNotice('パスキーの登録を解除しました。');
     } catch (error) {
       setError(
         error instanceof Error ? error.message : '登録解除できませんでした。',
-      )
+      );
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
   }
 
@@ -440,5 +440,5 @@ export function PasskeySettings({
         <p>ログインできるよう、パスキーを1件以上残してください。</p>
       )}
     </div>
-  )
+  );
 }

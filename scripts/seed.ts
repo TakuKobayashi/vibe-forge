@@ -1,12 +1,12 @@
-import { randomBytes } from 'node:crypto'
-import { eq, sql } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/mysql2'
-import { createConnection } from 'mysql2/promise'
-import type { ProjectInput } from '../src/shared/projects'
-import { projects, users } from '../src/worker/schema'
-import { localDatabaseUrl } from './database-url'
+import { randomBytes } from 'node:crypto';
+import { eq, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/mysql2';
+import { createConnection } from 'mysql2/promise';
+import type { ProjectInput } from '../src/shared/projects';
+import { projects, users } from '../src/worker/schema';
+import { localDatabaseUrl } from './database-url';
 
-const ownerEmail = 'project-seed@example.invalid'
+const ownerEmail = 'project-seed@example.invalid';
 const examples: Array<Omit<ProjectInput, 'deadline'> & { days: number }> = [
   {
     title: '自治体イベントを探せる地図',
@@ -40,15 +40,15 @@ const examples: Array<Omit<ProjectInput, 'deadline'> & { days: number }> = [
     budget: 45000,
     days: 14,
   },
-]
+];
 
 const connection = await createConnection({
   uri: localDatabaseUrl(),
   timezone: 'Z',
-})
+});
 try {
-  const db = drizzle({ client: connection })
-  const now = new Date()
+  const db = drizzle({ client: connection });
+  const now = new Date();
   const inserted = await db.transaction(async (tx) => {
     await tx
       .insert(users)
@@ -58,20 +58,20 @@ try {
         createdAt: now,
         updatedAt: now,
       })
-      .onDuplicateKeyUpdate({ set: { id: sql`${users.id}` } })
+      .onDuplicateKeyUpdate({ set: { id: sql`${users.id}` } });
     const [owner] = await tx
       .select({ id: users.id })
       .from(users)
       .where(eq(users.email, ownerEmail))
-      .for('update')
+      .for('update');
     const existing = await tx
       .select({ title: projects.title })
       .from(projects)
       .where(eq(projects.userId, owner.id))
-      .for('update')
-    const titles = new Set(existing.map(({ title }) => title))
-    const missing = examples.filter(({ title }) => !titles.has(title))
-    if (!missing.length) return 0
+      .for('update');
+    const titles = new Set(existing.map(({ title }) => title));
+    const missing = examples.filter(({ title }) => !titles.has(title));
+    if (!missing.length) return 0;
     await tx.insert(projects).values(
       missing.map(({ days, ...project }) => ({
         ...project,
@@ -80,12 +80,12 @@ try {
         createdAt: now,
         updatedAt: now,
       })),
-    )
-    return missing.length
-  })
+    );
+    return missing.length;
+  });
   console.log(
     `Seeded ${inserted} new project(s). ${examples.length} development projects are available.`,
-  )
+  );
 } finally {
-  await connection.end()
+  await connection.end();
 }

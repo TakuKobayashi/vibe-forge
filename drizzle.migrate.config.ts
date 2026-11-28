@@ -1,8 +1,8 @@
-import { defineConfig } from 'drizzle-kit'
-import config from './drizzle.config'
-import { databaseUrl, isLoopback } from './scripts/database-url'
+import { defineConfig } from 'drizzle-kit';
+import config from './drizzle.config';
+import { databaseUrl, isLoopback } from './scripts/database-url';
 
-const url = databaseUrl()
+const url = databaseUrl();
 if (!isLoopback(url)) {
   url.searchParams.set(
     'ssl',
@@ -12,10 +12,10 @@ if (!isLoopback(url)) {
       verifyIdentity: true,
       ca: process.env.TIDB_MIGRATION_CA_PEM || undefined,
     }),
-  )
+  );
 }
 
 export default defineConfig({
   ...config,
   dbCredentials: { url: url.toString() },
-})
+});

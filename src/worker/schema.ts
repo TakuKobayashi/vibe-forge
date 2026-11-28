@@ -8,14 +8,14 @@ import {
   text,
   uniqueIndex,
   varchar,
-} from 'drizzle-orm/mysql-core'
+} from 'drizzle-orm/mysql-core';
 
 const id = () =>
-  bigint('id', { mode: 'bigint', unsigned: true }).autoincrement().primaryKey()
+  bigint('id', { mode: 'bigint', unsigned: true }).autoincrement().primaryKey();
 const timestamps = () => ({
   createdAt: datetime('created_at', { fsp: 3 }).notNull(),
   updatedAt: datetime('updated_at', { fsp: 3 }).notNull(),
-})
+});
 
 export const users = mysqlTable('users', {
   id: id(),
@@ -28,7 +28,7 @@ export const users = mysqlTable('users', {
     .notNull()
     .unique(),
   ...timestamps(),
-})
+});
 
 export const passkeys = mysqlTable(
   'passkeys',
@@ -50,7 +50,7 @@ export const passkeys = mysqlTable(
     ...timestamps(),
   },
   (table) => [index('index_passkeys_on_user_id').on(table.userId)],
-)
+);
 
 export const webauthnChallenges = mysqlTable(
   'webauthn_challenges',
@@ -66,7 +66,7 @@ export const webauthnChallenges = mysqlTable(
   (table) => [
     index('index_webauthn_challenges_on_expires_at').on(table.expiresAt),
   ],
-)
+);
 
 export const emailAuthChallenges = mysqlTable(
   'email_auth_challenges',
@@ -84,7 +84,7 @@ export const emailAuthChallenges = mysqlTable(
   (table) => [
     index('index_email_auth_challenges_on_expires_at').on(table.expiresAt),
   ],
-)
+);
 
 export const sessions = mysqlTable(
   'sessions',
@@ -101,7 +101,7 @@ export const sessions = mysqlTable(
     index('index_sessions_on_user_id').on(table.userId),
     index('index_sessions_on_expires_at').on(table.expiresAt),
   ],
-)
+);
 
 export const projects = mysqlTable(
   'projects',
@@ -118,7 +118,7 @@ export const projects = mysqlTable(
     ...timestamps(),
   },
   (table) => [index('index_projects_on_user_id').on(table.userId)],
-)
+);
 
 export const webhookEvents = mysqlTable(
   'webhook_events',
@@ -135,4 +135,4 @@ export const webhookEvents = mysqlTable(
       table.externalId,
     ),
   ],
-)
+);

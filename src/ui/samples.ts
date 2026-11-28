@@ -1,4 +1,4 @@
-import type { Project } from '../shared/projects'
+import type { Project } from '../shared/projects';
 
 export const samples: Project[] = [
   {
@@ -34,4 +34,4 @@ export const samples: Project[] = [
     createdAt: '2026-11-25T09:00:00Z',
     sample: true,
   },
-]
+];

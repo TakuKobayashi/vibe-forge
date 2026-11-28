@@ -1,4 +1,4 @@
-import { Button, Input } from '@heroui/react'
+import { Button, Input } from '@heroui/react';
 import {
   ArrowDownRight,
   ArrowRight,
@@ -20,28 +20,28 @@ import {
   Settings,
   Sparkles,
   X,
-} from 'lucide-react'
-import { AnimatePresence, MotionConfig, motion } from 'motion/react'
-import { useEffect, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
-import { categories, projectInput } from '../shared/projects'
-import type { Project } from '../shared/projects'
-import { api, post } from './api'
-import { PasskeySettings, SignIn } from './auth-panels'
-import type { User } from './auth-panels'
-import { samples } from './samples'
+} from 'lucide-react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { categories, projectInput } from '../shared/projects';
+import type { Project } from '../shared/projects';
+import { api, post } from './api';
+import { PasskeySettings, SignIn } from './auth-panels';
+import type { User } from './auth-panels';
+import { samples } from './samples';
 
-type Panel = 'login' | 'settings' | 'create' | 'detail' | 'guide'
+type Panel = 'login' | 'settings' | 'create' | 'detail' | 'guide';
 const yen = new Intl.NumberFormat('ja-JP', {
   style: 'currency',
   currency: 'JPY',
-})
+});
 const categoryIcons = {
   Webアプリ: Globe,
   'AI・自動化': Cpu,
   デザイン: Layers3,
   'ツール・その他': Boxes,
-}
+};
 const guide = [
   ['依頼を登録', '作りたいもの、予算、希望納期を登録して、参加者を募ります。'],
   [
@@ -52,36 +52,36 @@ const guide = [
     '成果を受け取る',
     'VibeForgeの構想では、決済後に成果物を取得し、貢献に応じて報酬を分配します。',
   ],
-]
+];
 
 function Modal({
   title,
   children,
   close,
 }: {
-  title: string
-  children: ReactNode
-  close: () => void
+  title: string;
+  children: ReactNode;
+  close: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    const dialog = ref.current
-    dialog?.showModal()
+    const dialog = ref.current;
+    dialog?.showModal();
     return () => {
-      dialog?.close()
-    }
-  }, [])
+      dialog?.close();
+    };
+  }, []);
   return (
     <dialog
       ref={ref}
       className="dialog"
       aria-labelledby="dialog-title"
       onCancel={(event) => {
-        event.preventDefault()
-        close()
+        event.preventDefault();
+        close();
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) close()
+        if (event.target === event.currentTarget) close();
       }}
     >
       <motion.div
@@ -98,7 +98,7 @@ function Modal({
         {children}
       </motion.div>
     </dialog>
-  )
+  );
 }
 
 function Hero({ create }: { create: () => void }) {
@@ -163,7 +163,7 @@ function Hero({ create }: { create: () => void }) {
         </div>
       </div>
     </section>
-  )
+  );
 }
 
 function ProjectCard({
@@ -171,11 +171,11 @@ function ProjectCard({
   open,
   position,
 }: {
-  project: Project
-  open: () => void
-  position: number
+  project: Project;
+  open: () => void;
+  position: number;
 }) {
-  const Icon = categoryIcons[project.category]
+  const Icon = categoryIcons[project.category];
   return (
     <motion.article
       className={'project-card tone-' + categories.indexOf(project.category)}
@@ -211,126 +211,126 @@ function ProjectCard({
         </Button>
       </div>
     </motion.article>
-  )
+  );
 }
 
 export function Workspace() {
-  const [projects, setProjects] = useState<Project[]>(samples)
+  const [projects, setProjects] = useState<Project[]>(samples);
   const [data, setData] = useState<'loading' | 'connected' | 'preview'>(
     'loading',
-  )
-  const [user, setUser] = useState<User | null>(null)
-  const [panel, setPanel] = useState<Panel | null>(null)
-  const [selected, setSelected] = useState<Project | null>(null)
-  const [category, setCategory] = useState('すべて')
-  const [search, setSearch] = useState('')
-  const [sort, setSort] = useState('newest')
-  const [emailCodeAvailable, setEmailCodeAvailable] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [menu, setMenu] = useState(false)
-  const [createAfterAuth, setCreateAfterAuth] = useState(false)
+  );
+  const [user, setUser] = useState<User | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [selected, setSelected] = useState<Project | null>(null);
+  const [category, setCategory] = useState('すべて');
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('newest');
+  const [emailCodeAvailable, setEmailCodeAvailable] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [menu, setMenu] = useState(false);
+  const [createAfterAuth, setCreateAfterAuth] = useState(false);
 
   useEffect(() => {
-    const controller = new AbortController()
-    const options = { signal: controller.signal }
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
     void api<{ projects: Project[] }>('/projects', options)
       .then(({ projects }) => {
-        setProjects(projects.length ? projects : samples)
-        setData('connected')
+        setProjects(projects.length ? projects : samples);
+        setData('connected');
       })
       .catch(() => {
-        if (!controller.signal.aborted) setData('preview')
-      })
+        if (!controller.signal.aborted) setData('preview');
+      });
     void api<{ user: User | null; emailCodeAvailable: boolean }>(
       '/auth/session',
       options,
     )
       .then(({ user, emailCodeAvailable }) => {
-        setUser(user)
-        setEmailCodeAvailable(emailCodeAvailable)
+        setUser(user);
+        setEmailCodeAvailable(emailCodeAvailable);
       })
-      .catch(() => {})
-    return () => controller.abort()
-  }, [])
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   function show(next: Panel) {
-    setError('')
-    setPanel(next)
-    setMenu(false)
+    setError('');
+    setPanel(next);
+    setMenu(false);
   }
 
   function create() {
-    setCreateAfterAuth(!user)
-    show(user ? 'create' : 'login')
+    setCreateAfterAuth(!user);
+    show(user ? 'create' : 'login');
   }
 
   function account() {
-    setCreateAfterAuth(false)
-    show('login')
+    setCreateAfterAuth(false);
+    show('login');
   }
 
   function authenticated(user: User, message: string) {
-    setUser(user)
-    setNotice(message)
-    setPanel(createAfterAuth ? 'create' : null)
-    setCreateAfterAuth(false)
+    setUser(user);
+    setNotice(message);
+    setPanel(createAfterAuth ? 'create' : null);
+    setCreateAfterAuth(false);
   }
 
   async function logout() {
-    setBusy(true)
+    setBusy(true);
     try {
-      await post('/auth/logout')
-      setUser(null)
-      setNotice('ログアウトしました。')
+      await post('/auth/logout');
+      setUser(null);
+      setNotice('ログアウトしました。');
     } catch (error) {
       setNotice(
         error instanceof Error ? error.message : 'ログアウトできませんでした。',
-      )
+      );
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
   }
 
   async function submitProject(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const input = Object.fromEntries(new FormData(event.currentTarget))
+    event.preventDefault();
+    const input = Object.fromEntries(new FormData(event.currentTarget));
     const result = projectInput.safeParse({
       ...input,
       budget: Number(input.budget),
-    })
+    });
     if (!result.success) {
-      setError('案件名、概要、予算、希望納期を確認してください。')
-      return
+      setError('案件名、概要、予算、希望納期を確認してください。');
+      return;
     }
-    setBusy(true)
-    setError('')
+    setBusy(true);
+    setError('');
     try {
       const { project } = await post<{ project: Project }>(
         '/projects',
         result.data,
-      )
+      );
       setProjects((previous) => [
         project,
         ...previous.filter((item) => !item.sample),
-      ])
-      setCategory('すべて')
-      setSearch('')
-      setSort('newest')
-      setData('connected')
-      setPanel(null)
-      setNotice('案件を公開しました。')
+      ]);
+      setCategory('すべて');
+      setSearch('');
+      setSort('newest');
+      setData('connected');
+      setPanel(null);
+      setNotice('案件を公開しました。');
     } catch (error) {
       setError(
         error instanceof Error ? error.message : '案件を登録できませんでした。',
-      )
+      );
     } finally {
-      setBusy(false)
+      setBusy(false);
     }
   }
 
-  const query = search.trim().toLowerCase()
+  const query = search.trim().toLowerCase();
   const listed = projects
     .filter(
       (project) =>
@@ -343,10 +343,10 @@ export function Workspace() {
       sort === 'budget'
         ? b.budget - a.budget
         : b.createdAt.localeCompare(a.createdAt),
-    )
+    );
   const close = () => {
-    if (!busy) setPanel(null)
-  }
+    if (!busy) setPanel(null);
+  };
 
   return (
     <MotionConfig reducedMotion="user">
@@ -506,8 +506,8 @@ export function Workspace() {
                       project={project}
                       position={index}
                       open={() => {
-                        setSelected(project)
-                        show('detail')
+                        setSelected(project);
+                        show('detail');
                       }}
                     />
                   ))}
@@ -519,8 +519,8 @@ export function Workspace() {
                     <Button
                       className="button secondary"
                       onPress={() => {
-                        setSearch('')
-                        setCategory('すべて')
+                        setSearch('');
+                        setCategory('すべて');
                       }}
                     >
                       条件をリセット
@@ -659,5 +659,5 @@ export function Workspace() {
         </Modal>
       )}
     </MotionConfig>
-  )
+  );
 }

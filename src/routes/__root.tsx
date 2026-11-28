@@ -1,7 +1,7 @@
-import { Button } from '@heroui/react'
-import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
-import type { ReactNode } from 'react'
-import style from '../styles.css?url'
+import { Button } from '@heroui/react';
+import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
+import style from '../styles.css?url';
 
 export const Route = createRootRoute({
   head: () => ({
@@ -24,14 +24,14 @@ export const Route = createRootRoute({
       <Button
         className="button primary"
         onPress={() => {
-          window.location.href = '/'
+          window.location.href = '/';
         }}
       >
         プロジェクトへ戻る
       </Button>
     </main>
   ),
-})
+});
 
 function Document({ children }: { children: ReactNode }) {
   return (
@@ -44,5 +44,5 @@ function Document({ children }: { children: ReactNode }) {
         <Scripts />
       </body>
     </html>
-  )
+  );
 }
