@@ -43,7 +43,9 @@ export function SignIn({
 }) {
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
-  const [step, setStep] = useState<'sign-in' | 'code' | 'enroll'>('sign-in')
+  const [step, setStep] = useState<'sign-in' | 'email' | 'code' | 'enroll'>(
+    'sign-in',
+  )
   const [codeRequest, setCodeRequest] = useState<{
     token: string
     mockCode?: string
@@ -93,14 +95,12 @@ export function SignIn({
     }
   }
 
-  function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  function signIn() {
     void run(async () => {
       passkeysAvailable()
-      const address = email.trim()
       const optionsJSON = await post<PublicKeyCredentialRequestOptionsJSON>(
         '/auth/login/options',
-        address ? { email: address } : {},
+        {},
       )
       const credential = await startAuthentication({ optionsJSON })
       const { user } = await post<{ user: User }>('/auth/login/verify', {
@@ -195,6 +195,37 @@ export function SignIn({
     </Button>
   )
 
+  if (step === 'email')
+    return (
+      <form
+        className="dialog-form"
+        onSubmit={(event) => {
+          event.preventDefault()
+          sendCode()
+        }}
+      >
+        <label>
+          メールアドレス
+          <Input
+            className="field"
+            type="email"
+            name="email"
+            autoComplete="email"
+            maxLength={254}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="you@example.com"
+            required
+          />
+        </label>
+        {message}
+        <Button className="button primary" type="submit" isDisabled={busy}>
+          確認コードを発行
+        </Button>
+        {back}
+      </form>
+    )
+
   if (step === 'code')
     return (
       <form className="dialog-form" onSubmit={verifyCode}>
@@ -273,22 +304,9 @@ export function SignIn({
     )
 
   return (
-    <form className="dialog-form" onSubmit={signIn}>
-      <label>
-        メールアドレス（パスキーログインでは任意）
-        <Input
-          className="field"
-          type="email"
-          name="email"
-          autoComplete="email"
-          maxLength={254}
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          placeholder="you@example.com"
-        />
-      </label>
+    <div className="dialog-form">
       {message}
-      <Button className="button primary" type="submit" isDisabled={busy}>
+      <Button className="button primary" onPress={signIn} isDisabled={busy}>
         <Fingerprint size={18} />
         パスキーでログイン
       </Button>
@@ -296,7 +314,10 @@ export function SignIn({
         <Button
           className="button secondary"
           isDisabled={busy}
-          onPress={sendCode}
+          onPress={() => {
+            setError('')
+            setStep('email')
+          }}
         >
           <Mail size={16} />
           メールコードで登録・端末追加
@@ -306,7 +327,7 @@ export function SignIn({
           メールコードによる登録・端末追加はローカル開発環境で利用できます。
         </p>
       )}
-    </form>
+    </div>
   )
 }
 

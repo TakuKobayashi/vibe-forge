@@ -233,15 +233,6 @@ export function Workspace() {
   const [createAfterAuth, setCreateAfterAuth] = useState(false)
 
   useEffect(() => {
-    const url = new URL(window.location.href)
-    if (
-      url.protocol === 'http:' &&
-      ['vibeforge.localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-    ) {
-      url.hostname = 'localhost'
-      window.location.replace(url)
-      return
-    }
     const controller = new AbortController()
     const options = { signal: controller.signal }
     void api<{ projects: Project[] }>('/projects', options)
