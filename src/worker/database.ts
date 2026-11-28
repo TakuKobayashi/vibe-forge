@@ -17,6 +17,7 @@ import { createConnection } from 'mysql2/promise'
 type DatabaseBindings = {
   DATABASE_URL?: string
   TIDB_DATABASE_URL?: string
+  LOG_SQL?: string
 }
 
 export type Bindings = Env &
@@ -53,7 +54,16 @@ export async function openDatabase(env: DatabaseBindings): Promise<{
     connectTimeout: 8_000,
     disableEval: true,
   })
-  return { db: mysql({ client: connection }), close: () => connection.end() }
+  return {
+    db: mysql({
+      client: connection,
+      logger:
+        env.LOG_SQL === 'true'
+          ? { logQuery: (query) => console.log('[SQL]', query) }
+          : undefined,
+    }),
+    close: () => connection.end(),
+  }
 }
 
 type MutationResult = FullResult | [ResultSetHeader, FieldPacket[]]

@@ -13,9 +13,9 @@ pnpm install
 pnpm dev:local
 ```
 
-`pnpm dev:local` は `.env` がなければ `.env.example` から作成し、DockerのTiDB起動、マイグレーション、seed、ビルド、ローカルWorker起動まで行います。既存の `.env` はそのまま使います。DBの準備だけ行う場合は `pnpm setup:local` を使います。
+`pnpm dev:local` は `.env` がなければ `.env.example` から作成し、DockerのTiDB起動、マイグレーション、seed、初回ビルドを行います。その後、ViteとローカルWorkerを同じターミナルで起動します。DBの準備だけ行う場合は `pnpm setup:local` を使います。
 
-ブラウザで `http://localhost:8787` を開きます。Workerが静的HTMLとAPIを同じオリジンで配信します。パスキーの登録にはメールアドレスと、端末またはブラウザで利用できるパスキーが必要です。次回からはブラウザでパスキーを選ぶとログインできます。
+開発中はブラウザで `http://localhost:3000` を開きます。ReactやCSSの変更はViteのHMRで反映され、Worker側の変更はWranglerが検知して再読み込みします。Viteは `/api` をポート8787のWorkerへ転送します。パスキーの登録にはメールアドレスと、端末またはブラウザで利用できるパスキーが必要です。次回からはブラウザでパスキーを選ぶとログインできます。
 
 | `.env` の項目           | ローカル開発で使う値                                  |
 | ----------------------- | ----------------------------------------------------- |
@@ -24,9 +24,9 @@ pnpm dev:local
 
 `pnpm db:seed` はローカルTiDBに4件のサンプル案件を保存します。案件一覧の検索や絞り込みに使えます。再実行すると不足分だけ追加します。サンプル案件の所有者は表示検証用です。ログインを試す場合は、画面からメールアドレスとパスキーを登録してください。
 
-フロントエンドの変更を即時反映する場合は、Workerを起動したまま、別のターミナルで `pnpm dev` を実行し、ブラウザで `http://localhost:3000` を開きます。Viteが `/api` をローカルWorkerに転送します。
+`pnpm dev:local` と `pnpm dev:worker` では、ローカルDBに対してAPIが発行したSQLがターミナルに `[SQL]` 付きで表示されます。パラメータは `?` のまま表示します。
 
-Workerは Ctrl+C で停止します。TiDBのコンテナを停止するには `docker compose stop` を実行します。TiDBデータはDockerのボリュームに保存されます。スキーマ変更時は `pnpm db:generate` でマイグレーションを生成し、`pnpm db:migrate` で適用します。
+ViteとWorkerは Ctrl+C で停止します。TiDBのコンテナを停止するには `docker compose stop` を実行します。TiDBデータはDockerのボリュームに保存されます。スキーマ変更時は `pnpm db:generate` でマイグレーションを生成し、`pnpm db:migrate` で適用します。
 
 ## 構成とCloudflareでの実行
 
