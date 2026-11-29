@@ -34,6 +34,18 @@ pnpm dev:local
 
 ViteとWorkerは Ctrl+C で停止します。TiDBのコンテナを停止するには `docker compose stop` を実行します。TiDBデータはDockerのボリュームに保存されます。スキーマ変更時は `pnpm db:generate` でマイグレーションを生成し、`pnpm db:migrate` で適用します。
 
+### ローカルDBをリセットする
+
+旧マイグレーションを適用済みの場合は、ViteとWorkerを停止し、TiDBを起動したまま以下を実行します。`pnpm db:reset` は `DATABASE_URL` が指すローカルDBの全テーブルとデータを削除します。Drizzleのマイグレーション履歴も削除するため、続けて `pnpm db:migrate` を実行すると `0000_initial_schema.sql` から作り直せます。
+
+```sh
+pnpm db:reset
+pnpm db:migrate
+pnpm db:seed
+```
+
+`pnpm db:seed` はサンプル案件が必要な場合に実行します。TiDB Cloudで旧スキーマを適用済みの場合は、新しい空のデータベースを用意し、マイグレーション用とWorker用の接続先をそろえてください。
+
 ## 構成とCloudflareでの実行
 
 - TanStack StartとTypeScriptで生成したHTML、JavaScript、CSSは `dist/assets` に出力されます。Cloudflare Workers Static Assetsが配信し、`/api` 以下は同じWorkerのHonoで処理します。案件データは配信後にブラウザから読み込みます。

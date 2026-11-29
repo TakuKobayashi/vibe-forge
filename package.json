@@ -17,6 +17,7 @@
     "deploy": "pnpm build && wrangler deploy --keep-vars",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate --config drizzle.migrate.config.ts",
+    "db:reset": "tsx scripts/reset-database.ts",
     "db:seed": "tsx scripts/seed.ts"
   },
   "dependencies": {
