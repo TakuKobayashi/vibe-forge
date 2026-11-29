@@ -103,6 +103,51 @@ export const sessions = mysqlTable(
   ],
 );
 
+export const externalIdentities = mysqlTable(
+  'external_identities',
+  {
+    id: id(),
+    userId: bigint('user_id', { mode: 'bigint', unsigned: true })
+      .notNull()
+      .references(() => users.id),
+    identityDigest: varchar('identity_digest', { length: 64 })
+      .notNull()
+      .unique(),
+    provider: varchar('provider', { length: 16 })
+      .$type<'github' | 'oidc'>()
+      .notNull(),
+    ...timestamps(),
+  },
+  (table) => [
+    uniqueIndex('index_external_identities_on_user_and_provider').on(
+      table.userId,
+      table.provider,
+    ),
+  ],
+);
+
+export const oauthChallenges = mysqlTable(
+  'oauth_challenges',
+  {
+    id: id(),
+    stateDigest: varchar('state_digest', { length: 64 }).notNull().unique(),
+    provider: varchar('provider', { length: 16 })
+      .$type<'github' | 'oidc'>()
+      .notNull(),
+    origin: varchar('origin', { length: 255 }).notNull(),
+    verifier: varchar('verifier', { length: 64 }).notNull(),
+    nonce: varchar('nonce', { length: 64 }).notNull(),
+    userId: bigint('user_id', { mode: 'bigint', unsigned: true }).references(
+      () => users.id,
+    ),
+    expiresAt: datetime('expires_at', { fsp: 3 }).notNull(),
+    ...timestamps(),
+  },
+  (table) => [
+    index('index_oauth_challenges_on_expires_at').on(table.expiresAt),
+  ],
+);
+
 export const projects = mysqlTable(
   'projects',
   {
@@ -134,6 +179,29 @@ export const githubRepositories = mysqlTable('github_repositories', {
   name: varchar('name', { length: 100 }).notNull(),
   ...timestamps(),
 });
+
+export const projectPayments = mysqlTable(
+  'project_payments',
+  {
+    id: id(),
+    projectId: bigint('project_id', { mode: 'bigint', unsigned: true })
+      .notNull()
+      .references(() => projects.id),
+    reference: varchar('reference', { length: 36 }).notNull().unique(),
+    status: varchar('status', { length: 16 })
+      .$type<'pending' | 'authorized' | 'paid' | 'expired' | 'canceled'>()
+      .notNull(),
+    amount: bigint('amount', { mode: 'number', unsigned: true }).notNull(),
+    origin: varchar('origin', { length: 255 }).notNull(),
+    checkoutId: varchar('checkout_id', { length: 255 }).unique(),
+    checkoutUrl: text('checkout_url'),
+    intentId: varchar('intent_id', { length: 255 }).unique(),
+    ...timestamps(),
+  },
+  (table) => [
+    index('index_project_payments_on_project_id').on(table.projectId),
+  ],
+);
 
 export const webhookEvents = mysqlTable(
   'webhook_events',

@@ -847,16 +847,16 @@ textarea.field {
   color: #e3faaf;
   font-size: 17px;
 }
-.project-github {
+.project-integration {
   margin-top: 20px;
 }
-.project-github h3 {
+.project-integration h3 {
   margin: 0;
 }
-.project-github a span {
+.project-integration a span {
   overflow-wrap: anywhere;
 }
-.project-github a svg {
+.project-integration a svg {
   flex-shrink: 0;
 }
 .guide {

@@ -213,6 +213,14 @@ const makeSession = async (token: string, userId: bigint, now: Date) => ({
   updatedAt: now,
 });
 
+export async function startSession(c: Context<ApiEnvironment>, userId: bigint) {
+  const token = encode(randomBytes());
+  await c.var.db
+    .insert(sessions)
+    .values(await makeSession(token, userId, new Date()));
+  sessionCookie(c, token, lifetime);
+}
+
 export const auth = new Hono<ApiEnvironment>();
 
 function isLocalDevelopment(c: Context<ApiEnvironment>) {

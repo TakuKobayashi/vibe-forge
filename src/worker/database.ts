@@ -23,6 +23,11 @@ type DatabaseBindings = {
 export type Bindings = Env &
   DatabaseBindings & {
     STRIPE_WEBHOOK_SECRET?: string;
+    STRIPE_TEST_SECRET_KEY?: string;
+    GITHUB_APP_CLIENT_SECRET?: string;
+    OIDC_ISSUER?: string;
+    OIDC_CLIENT_ID?: string;
+    OIDC_CLIENT_SECRET?: string;
     GITHUB_ORGANIZATION?: string;
     GITHUB_APP_CLIENT_ID?: string;
     GITHUB_APP_INSTALLATION_ID?: string;

@@ -1,16 +1,17 @@
-import { desc, sql } from 'drizzle-orm';
+import { desc } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
-import Stripe from 'stripe';
 import { ZodError } from 'zod';
 import { projectInput } from '../shared/projects';
 import type { Project } from '../shared/projects';
 import { auth, currentUser, relyingParty } from './auth';
 import type { ApiEnvironment } from './auth';
 import { insertedId, openDatabase } from './database';
+import { externalLogin } from './external-login';
 import { githubWebhook, projectGitHub } from './github';
-import { projects, webhookEvents } from './schema';
+import { payments, stripeWebhook } from './payments';
+import { projects } from './schema';
 
 export const app = new Hono<ApiEnvironment>().basePath('/api');
 
@@ -36,50 +37,8 @@ app.onError((error, c) => {
 app.notFound((c) => c.json({ error: 'APIが見つかりません。' }, 404));
 app.get('/health', (c) => c.json({ status: 'ok' }));
 
-const stripe = new Stripe('unused_for_webhook_verification', {
-  httpClient: Stripe.createFetchHttpClient(),
-});
-const stripeCrypto = Stripe.createSubtleCryptoProvider();
-
 app.use('/webhooks/stripe', bodyLimit({ maxSize: 1024 * 1024 }));
-app.post('/webhooks/stripe', async (c) => {
-  const secret = c.env.STRIPE_WEBHOOK_SECRET;
-  if (!secret)
-    return c.json({ error: 'Stripe Webhookが構成されていません。' }, 503);
-  const signature = c.req.header('Stripe-Signature');
-  if (!signature) return c.json({ error: '署名が必要です。' }, 400);
-  let event: Stripe.Event;
-  try {
-    event = await stripe.webhooks.constructEventAsync(
-      await c.req.text(),
-      signature,
-      secret,
-      undefined,
-      stripeCrypto,
-    );
-  } catch {
-    return c.json({ error: 'Webhookの署名を検証できませんでした。' }, 400);
-  }
-  const database = await openDatabase(c.env);
-  if (!database)
-    return c.json({ error: 'データベースが構成されていません。' }, 503);
-  try {
-    const now = new Date();
-    await database.db
-      .insert(webhookEvents)
-      .values({
-        provider: 'stripe',
-        externalId: event.id,
-        eventType: event.type,
-        createdAt: now,
-        updatedAt: now,
-      })
-      .onDuplicateKeyUpdate({ set: { id: sql`${webhookEvents.id}` } });
-    return c.json({ received: true });
-  } finally {
-    await database.close();
-  }
-});
+app.route('/webhooks', stripeWebhook);
 
 app.use('/webhooks/github', bodyLimit({ maxSize: 1024 * 1024 }));
 app.route('/webhooks', githubWebhook);
@@ -97,7 +56,9 @@ app.use('/auth/*', async (c, next) => {
   }
 });
 app.route('/auth', auth);
+app.route('/auth', externalLogin);
 app.route('/projects', projectGitHub);
+app.route('/projects', payments);
 
 app.get('/projects', async (c) => {
   const database = await openDatabase(c.env);

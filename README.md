@@ -73,6 +73,26 @@ pnpm db:seed
 | `GITHUB_APP_PRIVATE_KEY`     | ダウンロードした秘密鍵のPEM全文。`.env` の例は `.env.example` を参照 |
 | `GITHUB_WEBHOOK_SECRET`      | GitHub Appに設定したWebhook secret                                   |
 
+### GitHubログインとSSO
+
+GitHubログインを有効にするには、同じGitHub Appでアカウント権限の `Email addresses` を `Read-only` に設定し、発行したClient secretを `GITHUB_APP_CLIENT_SECRET` に登録します。AppのコールバックURLには、ブラウザで使用するURLに `/api/auth/external/github/callback` を付けたものを登録します。 [GitHub Appの認証フロー](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
+
+SSOを有効にするには、OpenID ConnectプロバイダーでAuthorization CodeとPKCE S256に対応するクライアントを作成します。`OIDC_ISSUER` にHTTPSのIssuer URL、`OIDC_CLIENT_ID` と `OIDC_CLIENT_SECRET` にクライアント情報を設定します。クライアント認証は `client_secret_basic` を使います。コールバックURLは `/api/auth/external/oidc/callback` です。たとえば `http://localhost:3000` で試す場合は、そのURLをコールバックの先頭に付けます。本番ではWorkerのHTTPS URLを登録します。 [OpenID Connect仕様](https://openid.net/specs/openid-connect-core-1_0.html)
+
+既存アカウントはパスキーなどでログインし、アカウント設定からGitHubまたはSSOを連携してください。外部サービスで新規登録する場合は、提供元で確認済みのメールアドレスが必要です。設定値はローカルの `.env`、本番ではWorkerの **Variables and Secrets** に登録します。
+
+## Stripeテスト決済
+
+`STRIPE_TEST_SECRET_KEY` と同じテスト環境の `STRIPE_WEBHOOK_SECRET` を設定すると、案件作成者の詳細画面に **予算の仮押さえを試す** が表示されます。Checkoutでは案件予算をJPYで仮押さえします。Stripeから署名付きWebhookを受信すると、案件詳細の状態に反映します。 [Stripeの手動売上確定](https://docs.stripe.com/payments/place-a-hold-on-a-payment-method)
+
+ローカルではStripe CLIでWebhookを転送し、表示された署名用シークレットを `.env` に設定します。
+
+```sh
+stripe listen --events payment_intent.amount_capturable_updated,payment_intent.succeeded,payment_intent.canceled,checkout.session.expired --forward-to http://localhost:3000/api/webhooks/stripe
+```
+
+テストキーを使って `pnpm dev:local` を起動し、StripeのテストカードでCheckoutを完了します。戻った画面でWebhookの到着を待ち、必要なら **状態を更新** を押してください。アプリからの売上確定・解除操作、成果物アクセス、Stripe Connectは今後の段階です。 [Stripeのテストカード](https://docs.stripe.com/testing)
+
 ## GitHub Actionsでのデプロイ
 
 [CI](.github/workflows/ci.yml) はプルリクエストと手動実行で起動し、Prettierによる整形チェック、型チェック、単体テスト、Docker上のTiDBを用いたマイグレーション・seed・APIテスト、SSGビルド、Workerのドライランを実行します。`main` へのpushでは、[デプロイワークフロー](.github/workflows/deploy.yml)が同じCIを実行します。CI成功後に本番TiDBのマイグレーションを適用し、Cloudflare公式のWrangler ActionでWorkerをデプロイします。
@@ -116,4 +136,4 @@ pnpm run deploy --secrets-file .env.production
 
 メール確認コードのモックは `localhost` のローカルDB環境で利用できます。モックの確認を経てパスキー登録が成功すると、アカウントに `mock_verified` を記録します。本番の新規登録と、メールによる既存アカウントへのパスキー追加にはメール送信サービスの導入が必要です。本番では登録済みパスキーでログインでき、最後の1件は端末を失う前に別のパスキーを用意できるよう解除できないようにしています。
 
-GitHubアカウントの紐づけ、Teamの権限管理、AI実行、Stripe決済・報酬分配は今後の実装です。R2とPartyKitは、成果物の保管やリアルタイム通信が必要な段階で追加を検討します。データベースが空または未設定の場合は、一覧にサンプルと明示した案件を表示します。
+Teamの権限管理、AI実行、Stripeの本番決済・報酬分配は今後の実装です。R2とPartyKitは、成果物の保管やリアルタイム通信が必要な段階で追加を検討します。データベースが空または未設定の場合は、一覧にサンプルと明示した案件を表示します。

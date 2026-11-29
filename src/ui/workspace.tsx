@@ -30,6 +30,8 @@ import { api, post } from './api';
 import { PasskeySettings, SignIn } from './auth-panels';
 import type { User } from './auth-panels';
 import { ProjectGitHubPanel } from './project-github';
+import { ProjectPaymentPanel } from './project-payment';
+import { ExternalLogin } from './external-login';
 import { samples } from './samples';
 
 type Panel = 'login' | 'settings' | 'create' | 'detail' | 'guide';
@@ -234,12 +236,47 @@ export function Workspace() {
   const [createAfterAuth, setCreateAfterAuth] = useState(false);
 
   useEffect(() => {
+    const url = new URL(window.location.href);
+    const account = url.searchParams.get('account');
+    if (account) {
+      const messages = new Map([
+        ['signed_in', 'ログインしました。'],
+        ['linked', '外部アカウントを連携しました。'],
+        [
+          'link_required',
+          '既存の方法でログインし、アカウント設定から連携してください。',
+        ],
+        [
+          'linked_elsewhere',
+          'この外部アカウントは別のアカウントに連携済みです。',
+        ],
+        [
+          'email_required',
+          '登録には認証サービスで確認済みのメールアドレスが必要です。',
+        ],
+        ['failed', '外部サービスでの認証を完了できませんでした。'],
+      ]);
+      const message = messages.get(account);
+      if (message) {
+        setNotice(message);
+        url.searchParams.delete('account');
+        window.history.replaceState(window.history.state, '', url);
+      }
+    }
     const controller = new AbortController();
     const options = { signal: controller.signal };
     void api<{ projects: Project[] }>('/projects', options)
       .then(({ projects }) => {
         setProjects(projects.length ? projects : samples);
         setData('connected');
+        const payment = url.searchParams.get('payment');
+        const returning = projects.find((project) => project.id === payment);
+        if (returning) {
+          setSelected(returning);
+          setPanel('detail');
+          url.searchParams.delete('payment');
+          window.history.replaceState(window.history.state, '', url);
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setData('preview');
@@ -566,6 +603,9 @@ export function Workspace() {
       {panel === 'settings' && (
         <Modal title="アカウント設定" close={close}>
           <PasskeySettings busy={busy} setBusy={setBusy} />
+          <div className="dialog-form">
+            <ExternalLogin link />
+          </div>
         </Modal>
       )}
       {panel === 'create' && (
@@ -641,7 +681,13 @@ export function Workspace() {
               </span>
             </div>
             {user && !selected.sample && (
-              <ProjectGitHubPanel key={selected.id} projectId={selected.id} />
+              <>
+                <ProjectGitHubPanel key={selected.id} projectId={selected.id} />
+                <ProjectPaymentPanel
+                  key={`payment-${selected.id}`}
+                  projectId={selected.id}
+                />
+              </>
             )}
           </div>
         </Modal>

@@ -45,7 +45,7 @@ export function ProjectGitHubPanel({ projectId }: { projectId: string }) {
 
   if (!details?.available && !details?.repository) return null;
   return (
-    <section className="dialog-form project-github" aria-label="GitHub">
+    <section className="dialog-form project-integration" aria-label="GitHub">
       <h3>GitHub</h3>
       {details.repository ? (
         <>

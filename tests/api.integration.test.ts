@@ -714,6 +714,370 @@ test('provisions a private GitHub repository for the project owner and records s
   );
 });
 
+test('GitHub and OpenID Connect authenticate through expiring, single-use browser flows', async (t) => {
+  const githubEmail = `github-login-${randomUUID()}@example.invalid`;
+  const oidcEmail = `oidc-login-${randomUUID()}@example.invalid`;
+  const issuer = 'https://sso.example.invalid/tenant';
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', {
+    modulusLength: 2048,
+  });
+  const bindings = {
+    ...env,
+    GITHUB_APP_CLIENT_ID: 'Iv1.testing',
+    GITHUB_APP_CLIENT_SECRET: 'mock-github-secret',
+    OIDC_ISSUER: issuer,
+    OIDC_CLIENT_ID: 'vibeforge-sso',
+    OIDC_CLIENT_SECRET: 'mock-oidc-secret',
+  };
+  let githubId = Number.parseInt(randomBytes(5).toString('hex'), 16) || 1;
+  let returnedGithubEmail = githubEmail;
+  const oidcSubject = randomUUID();
+  let expectedNonce = '';
+  let expectedChallenge = '';
+  t.after(async () => {
+    const db = await createConnection(env.DATABASE_URL);
+    try {
+      await db.execute(
+        'DELETE FROM external_identities WHERE user_id IN (SELECT id FROM users WHERE email IN (?, ?))',
+        [githubEmail, oidcEmail],
+      );
+    } finally {
+      await db.end();
+    }
+    await deleteTestAccount(githubEmail);
+    await deleteTestAccount(oidcEmail);
+  });
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (input: URL | string, init?: RequestInit) => {
+      const url = String(input);
+      if (
+        url === 'https://github.com/login/oauth/access_token' ||
+        url === `${issuer}/token`
+      ) {
+        const params = new URLSearchParams(String(init?.body));
+        assert.equal(
+          createHash('sha256')
+            .update(params.get('code_verifier') ?? '')
+            .digest('base64url'),
+          expectedChallenge,
+        );
+        if (url.includes('github.com'))
+          return Response.json({ access_token: 'github-fixture' });
+        const now = Math.floor(Date.now() / 1000);
+        const part = (value: object) =>
+          Buffer.from(JSON.stringify(value)).toString('base64url');
+        const message = `${part({ alg: 'RS256', kid: 'test-key' })}.${part({ iss: issuer, aud: 'vibeforge-sso', sub: oidcSubject, iat: now, exp: now + 300, nonce: expectedNonce, email: oidcEmail, email_verified: true })}`;
+        return Response.json({
+          access_token: 'oidc-fixture',
+          token_type: 'Bearer',
+          id_token: `${message}.${sign('sha256', Buffer.from(message), privateKey).toString('base64url')}`,
+        });
+      }
+      if (url === 'https://api.github.com/user')
+        return Response.json({ id: githubId });
+      if (url === 'https://api.github.com/user/emails')
+        return Response.json([
+          { email: returnedGithubEmail, primary: true, verified: true },
+        ]);
+      if (url === `${issuer}/.well-known/openid-configuration`)
+        return Response.json({
+          issuer,
+          authorization_endpoint: `${issuer}/authorize`,
+          token_endpoint: `${issuer}/token`,
+          jwks_uri: `${issuer}/jwks`,
+          id_token_signing_alg_values_supported: ['RS256'],
+          response_types_supported: ['code'],
+        });
+      if (url === `${issuer}/jwks`)
+        return Response.json({
+          keys: [
+            {
+              ...publicKey.export({ format: 'jwk' }),
+              kid: 'test-key',
+              alg: 'RS256',
+              use: 'sig',
+            },
+          ],
+        });
+      throw new Error(`Unexpected fixture URL ${url}`);
+    },
+  );
+
+  async function begin(provider: string, sessionCookie?: string) {
+    const path = `${origin}/api/auth/external/${provider}`;
+    const start = await app.request(
+      `${path}/start`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: origin,
+          ...(sessionCookie && { Cookie: sessionCookie }),
+        },
+        body: JSON.stringify({ link: !!sessionCookie }),
+      },
+      bindings,
+    );
+    assert.equal(start.status, 200);
+    const flowCookie = (start.headers.get('Set-Cookie') ?? '').split(';', 1)[0];
+    const { url } = (await start.json()) as { url: string };
+    const params = new URL(url).searchParams;
+    expectedChallenge = params.get('code_challenge') ?? '';
+    expectedNonce = params.get('nonce') ?? '';
+    assert.equal(params.get('code_challenge_method'), 'S256');
+    const returnUrl = `${path}/callback?code=valid-fixture&state=${params.get('state')}`;
+    return { flowCookie, returnUrl };
+  }
+
+  let oidcSession: string | undefined;
+  for (const [provider, email] of [
+    ['github', githubEmail],
+    ['oidc', oidcEmail],
+  ]) {
+    const { flowCookie, returnUrl } = await begin(provider);
+    assert.equal(
+      (await app.request(returnUrl, {}, bindings)).headers.get('Location'),
+      '/?account=failed',
+    );
+    const complete = await app.request(
+      returnUrl,
+      { headers: { Cookie: flowCookie } },
+      bindings,
+    );
+    assert.equal(complete.headers.get('Location'), '/?account=signed_in');
+    const sessionCookie = complete.headers
+      .getSetCookie()
+      .find((cookie) => cookie.startsWith('vibeforge_session='))
+      ?.split(';', 1)[0];
+    assert.ok(sessionCookie);
+    if (provider === 'oidc') oidcSession = sessionCookie;
+    const session = await app.request(
+      `${origin}/api/auth/session`,
+      { headers: { Cookie: sessionCookie } },
+      bindings,
+    );
+    assert.deepEqual(
+      ((await session.json()) as { user: { email: string } }).user,
+      { email },
+    );
+    assert.equal(
+      (
+        await app.request(
+          returnUrl,
+          { headers: { Cookie: flowCookie } },
+          bindings,
+        )
+      ).headers.get('Location'),
+      '/?account=failed',
+    );
+  }
+  assert.ok(oidcSession);
+  githubId++;
+  returnedGithubEmail = oidcEmail;
+  const collision = await begin('github');
+  assert.equal(
+    (
+      await app.request(
+        collision.returnUrl,
+        { headers: { Cookie: collision.flowCookie } },
+        bindings,
+      )
+    ).headers.get('Location'),
+    '/?account=link_required',
+  );
+  const link = await begin('github', oidcSession);
+  assert.equal(
+    (
+      await app.request(
+        link.returnUrl,
+        { headers: { Cookie: `${link.flowCookie}; ${oidcSession}` } },
+        bindings,
+      )
+    ).headers.get('Location'),
+    '/?account=linked',
+  );
+  const signIn = await begin('github');
+  assert.equal(
+    (
+      await app.request(
+        signIn.returnUrl,
+        { headers: { Cookie: signIn.flowCookie } },
+        bindings,
+      )
+    ).headers.get('Location'),
+    '/?account=signed_in',
+  );
+});
+
+test('Stripe starts test-only manual authorization for the owner and tracks signed payment state', async (t) => {
+  const email = `stripe-checkout-${randomUUID()}@example.invalid`;
+  const eventIds: string[] = [];
+  let projectId: string | undefined;
+  t.after(async () => {
+    const db = await createConnection(env.DATABASE_URL);
+    try {
+      for (const id of eventIds)
+        await db.execute('DELETE FROM webhook_events WHERE external_id = ?', [
+          id,
+        ]);
+      if (projectId) {
+        await db.execute('DELETE FROM project_payments WHERE project_id = ?', [
+          projectId,
+        ]);
+        await db.execute('DELETE FROM projects WHERE id = ?', [projectId]);
+      }
+    } finally {
+      await db.end();
+    }
+    await deleteTestAccount(email);
+  });
+  const enrollment = await emailEnrollment(email);
+  const registered = await post('/api/auth/register/verify', {
+    challenge: enrollment.options.challenge,
+    credential: virtualPasskey(enrollment.options.challenge),
+  });
+  assert.equal(registered.status, 201);
+  const headers = {
+    Cookie: (registered.headers.get('Set-Cookie') ?? '').split(';', 1)[0],
+    Origin: origin,
+  };
+  const project = await post(
+    '/api/projects',
+    {
+      title: 'Stripe fixture',
+      description: 'Stripe integration test',
+      category: 'Webアプリ',
+      budget: 24000,
+      deadline: '2027-01-01',
+    },
+    headers,
+  );
+  assert.equal(project.status, 201);
+  projectId = ((await project.json()) as { project: { id: string } }).project
+    .id;
+  const bindings = { ...env, STRIPE_TEST_SECRET_KEY: 'sk_test_fixture' };
+  const path = `${origin}/api/projects/${projectId}/payment`;
+  let reference = '';
+  const fetchMock = t.mock.method(
+    globalThis,
+    'fetch',
+    async (input: URL | string, init?: RequestInit) => {
+      assert.equal(
+        String(input),
+        'https://api.stripe.com/v1/checkout/sessions',
+      );
+      const inputParams = new URLSearchParams(String(init?.body));
+      assert.equal(
+        inputParams.get('payment_intent_data[capture_method]'),
+        'manual',
+      );
+      assert.equal(
+        inputParams.get('line_items[0][price_data][unit_amount]'),
+        '24000',
+      );
+      reference = inputParams.get('metadata[vibeforge_payment]') ?? '';
+      assert.equal(
+        new Headers(init?.headers).get('Idempotency-Key'),
+        `vibeforge-${reference}`,
+      );
+      return Response.json({
+        id: 'cs_test_fixture',
+        url: 'https://checkout.stripe.com/c/pay/test',
+        livemode: false,
+      });
+    },
+  );
+  assert.equal(
+    (
+      await app.request(
+        path,
+        { method: 'POST', headers: { Origin: origin } },
+        bindings,
+      )
+    ).status,
+    401,
+  );
+  assert.equal(
+    (
+      await app.request(
+        path,
+        { method: 'POST', headers },
+        { ...bindings, STRIPE_TEST_SECRET_KEY: 'sk_live_fixture' },
+      )
+    ).status,
+    503,
+  );
+  assert.equal(
+    (await app.request(path, { method: 'POST', headers }, bindings)).status,
+    200,
+  );
+  assert.equal(
+    (await app.request(path, { method: 'POST', headers }, bindings)).status,
+    200,
+  );
+  assert.equal(fetchMock.mock.callCount(), 1);
+  const status = async () =>
+    (
+      (await (await app.request(path, { headers }, bindings)).json()) as {
+        status: string;
+      }
+    ).status;
+  assert.equal(await status(), 'pending');
+  async function deliver(
+    amount: number,
+    livemode: boolean,
+    type = 'payment_intent.amount_capturable_updated',
+    intentStatus = 'requires_capture',
+  ) {
+    const id = `evt_${randomUUID()}`;
+    eventIds.push(id);
+    const body = JSON.stringify({
+      id,
+      type,
+      livemode,
+      data: {
+        object: {
+          id: 'pi_fixture',
+          status: intentStatus,
+          amount,
+          amount_capturable: amount,
+          amount_received: amount,
+          currency: 'jpy',
+          capture_method: 'manual',
+          metadata: { vibeforge_payment: reference },
+        },
+      },
+    });
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signature = createHmac('sha256', secret)
+      .update(`${timestamp}.${body}`)
+      .digest('hex');
+    return app.request(
+      `${origin}/api/webhooks/stripe`,
+      {
+        method: 'POST',
+        headers: { 'Stripe-Signature': `t=${timestamp},v1=${signature}` },
+        body,
+      },
+      bindings,
+    );
+  }
+  assert.equal((await deliver(100, false)).status, 200);
+  assert.equal((await deliver(24000, true)).status, 200);
+  assert.equal(await status(), 'pending');
+  assert.equal((await deliver(24000, false)).status, 200);
+  assert.equal(await status(), 'authorized');
+  assert.equal(
+    (await deliver(24000, false, 'payment_intent.succeeded', 'succeeded'))
+      .status,
+    200,
+  );
+  assert.equal((await deliver(24000, false)).status, 200);
+  assert.equal(await status(), 'paid');
+});
+
 test('rejects invalid Stripe signatures and records a signed replay only once', async () => {
   const id = 'evt_' + randomUUID();
   const event = {

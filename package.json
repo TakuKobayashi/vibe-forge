@@ -32,6 +32,7 @@
     "lucide-react": "^1.83.0",
     "motion": "^14.14.0",
     "mysql2": "^3.24.6",
+    "openid-client": "^6.9.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "stripe": "^23.2.0",

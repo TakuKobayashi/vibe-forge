@@ -12,6 +12,7 @@ import { Fingerprint, Mail } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, post } from './api';
+import { ExternalLogin } from './external-login';
 
 export type User = { email: string };
 type Enrollment = {
@@ -310,6 +311,7 @@ export function SignIn({
         <Fingerprint size={18} />
         パスキーでログイン
       </Button>
+      <ExternalLogin />
       {emailCodeAvailable ? (
         <Button
           className="button secondary"
