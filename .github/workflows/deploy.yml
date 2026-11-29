@@ -34,16 +34,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
-      - name: Write Worker secrets file
-        run: |
-          node --input-type=module -e '
-          import { writeFileSync } from "node:fs"
-          const url = process.env.TIDB_DATABASE_URL
-          if (!url) throw new Error("Set the TIDB_DATABASE_URL secret in the GitHub production environment.")
-          writeFileSync(process.env.RUNNER_TEMP + "/vibeforge-worker-secrets.json", JSON.stringify({ TIDB_DATABASE_URL: url }), { mode: 0o600 })
-          '
-        env:
-          TIDB_DATABASE_URL: ${{ secrets.TIDB_DATABASE_URL }}
       - name: Apply TiDB migrations
         run: pnpm db:migrate
         env:
@@ -55,4 +45,4 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           packageManager: pnpm
-          command: deploy --secrets-file "${{ runner.temp }}/vibeforge-worker-secrets.json" --keep-vars
+          command: deploy --keep-vars

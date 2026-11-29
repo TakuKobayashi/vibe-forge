@@ -105,11 +105,10 @@ GitHubの **Settings → Environments → production** に以下を登録しま�
 | Secret | `CLOUDFLARE_API_TOKEN`  | 対象アカウントのWorkersへデプロイできるトークン                         |
 | Secret | `TIDB_MIGRATION_URL`    | マイグレーション用ユーザーの `mysql://USER:PASSWORD@HOST:PORT/DATABASE` |
 | Secret | `TIDB_MIGRATION_CA_PEM` | TiDBの認証局証明書がシステムで信頼されていない場合のPEM                 |
-| Secret | `TIDB_DATABASE_URL`     | Worker実行用の `mysql://USER:PASSWORD@HOST/DATABASE`                    |
 
 TiDB Cloudの **Connect → Public** に表示されるMySQLホストと、接頭辞を含むDBユーザー名から `TIDB_DATABASE_URL` を作ります。Workerには対象DBの読み書き権限を持つユーザーを使用します。URLに含めるユーザー名やパスワードの予約文字はURLエンコードします。
 
-接続先のデータベースは事前に作成し、GitHub ActionsのランナーからMySQLポートへ接続できるようTiDBのネットワーク設定を整えてください。ワークフローは `TIDB_DATABASE_URL` をWorkerのシークレットとしてコードと同時にアップロードします。Stripe受信に使う `STRIPE_WEBHOOK_SECRET` はCloudflare Worker側のシークレットに設定します。
+接続先のデータベースは事前に作成し、GitHub ActionsのランナーからMySQLポートへ接続できるようTiDBのネットワーク設定を整えてください。実行用の `TIDB_DATABASE_URL` とStripe受信用の `STRIPE_WEBHOOK_SECRET` はCloudflareダッシュボードの **Workers & Pages → vibeforge → Settings → Variables and Secrets** で設定します。デプロイ時にはWorker側のシークレットが引き継がれます。
 
 マイグレーションが失敗した場合、Workerデプロイは実行されません。マイグレーション後にデプロイが失敗した場合は適用済みの変更が残るため、スキーマ変更は稼働中のWorkerでも使える順序で追加します。
 
